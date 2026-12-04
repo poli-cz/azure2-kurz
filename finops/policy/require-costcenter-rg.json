@@ -1,0 +1,44 @@
+{
+  "name": "acme-require-costcenter-rg",
+  "properties": {
+    "displayName": "AcmeSoft - resource group musí mít tag CostCenter",
+    "description": "Zakáže založení resource group bez tagu CostCenter. Spolu s děděním tagu zajistí, že každý náklad má nákladové středisko.",
+    "policyType": "Custom",
+    "mode": "All",
+    "metadata": {
+      "category": "Tags",
+      "version": "1.0.0"
+    },
+    "parameters": {
+      "tagName": {
+        "type": "String",
+        "defaultValue": "CostCenter",
+        "metadata": {
+          "displayName": "Název tagu"
+        }
+      },
+      "effect": {
+        "type": "String",
+        "allowedValues": [ "Deny", "Audit", "Disabled" ],
+        "defaultValue": "Deny"
+      }
+    },
+    "policyRule": {
+      "if": {
+        "allOf": [
+          {
+            "field": "type",
+            "equals": "Microsoft.Resources/subscriptions/resourceGroups"
+          },
+          {
+            "field": "[concat('tags[', parameters('tagName'), ']')]",
+            "exists": "false"
+          }
+        ]
+      },
+      "then": {
+        "effect": "[parameters('effect')]"
+      }
+    }
+  }
+}

@@ -1,0 +1,24 @@
+# Konfigurace Checkov pro repo platformy AcmeSoft.
+# Použití:  checkov --config-file policy-as-code/checkov/.checkov.yaml -d hub-spoke
+# V pipeline ji načte krok Checkov (pipelines/github-actions/*.yml, pipelines/azure-devops/*.yml).
+framework:
+  - terraform
+  - bicep
+  - github_actions
+  - azure_pipelines
+compact: true
+quiet: true
+download-external-modules: false
+# Nízká závažnost jen hlásit, pipeline nezastavovat. Bez platformy Prisma Cloud
+# nemají kontroly přiřazenou závažnost, proto níže i seznam kontrol, které jen hlásíme.
+soft-fail-on:
+  - LOW
+  - CKV2_AZURE_1    # CMK pro úložiště: rozhoduje se podle DataClass, ne plošně
+  - CKV2_AZURE_33   # Private Endpoint u účtů úložiště: povinný jen v produkci
+# Kontroly, které pro AcmeSoft neplatí vůbec (každá výjimka musí mít důvod):
+skip-check:
+  - CKV_AZURE_33    # logování Queue service, fronty nepoužíváme
+output:
+  - cli
+  - sarif
+output-file-path: console,results.sarif

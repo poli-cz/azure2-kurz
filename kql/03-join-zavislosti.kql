@@ -1,0 +1,15 @@
+// Neúspěšné požadavky spojené s voláními závislostí přes OperationId (trace-id z W3C Trace Context).
+// Druh joinu je napsaný výslovně: výchozí innerunique odstraní duplicitní klíče v levé tabulce.
+AppRequests
+| where TimeGenerated > ago(1h) and Success == false
+| project OperationId, Pozadavek = Name
+| join kind=inner (
+    AppDependencies
+    | where TimeGenerated > ago(1h)
+    | project OperationId, Zavislost = Target, ZavMs = DurationMs, ZavOk = Success
+  ) on OperationId
+| summarize Pocet = count(),
+            Selhalo = countif(ZavOk == false),
+            PrumerMs = round(avg(ZavMs), 0)
+    by Pozadavek, Zavislost
+| top 5 by Selhalo

@@ -1,0 +1,91 @@
+# Pipeline pro hub-spoke v Terraformu (Azure Pipelines, YAML).
+# Terraform se přihlašuje přes Azure CLI, které úloha AzureCLI@2 přihlásí service connection
+# s workload identity federation (bez tajemství). Stav v Azure Storage přes Entra ID (use_azuread_auth).
+# Proměnné pipeline: tfstateRg, tfstateSa. Environment "acmesoft-prod" s Approvals.
+trigger:
+  branches:
+    include: [main]
+  paths:
+    include: [hub-spoke/terraform]
+
+pr:
+  paths:
+    include: [hub-spoke/terraform]
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  serviceConnection: sc-acmesoft-hubspoke
+  workdir: hub-spoke/terraform
+  TF_IN_AUTOMATION: "true"
+
+stages:
+  - stage: Plan
+    displayName: Validate, Checkov, plan a conftest
+    jobs:
+      - job: plan
+        steps:
+          - script: |
+              docker run --rm -v "$(Build.SourcesDirectory)":/w -w /w bridgecrew/checkov:3.4.11 \
+                --config-file policy-as-code/checkov/.checkov.yaml -d hub-spoke/terraform
+            displayName: Checkov (statická kontrola kódu)
+          - task: AzureCLI@2
+            displayName: terraform init, validate, plan
+            inputs:
+              azureSubscription: $(serviceConnection)
+              scriptType: bash
+              scriptLocation: inlineScript
+              workingDirectory: $(workdir)
+              inlineScript: |
+                set -e
+                export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+                terraform fmt -check -recursive
+                terraform init -input=false \
+                  -backend-config="resource_group_name=$(tfstateRg)" \
+                  -backend-config="storage_account_name=$(tfstateSa)" \
+                  -backend-config="container_name=tfstate" \
+                  -backend-config="key=hub-spoke.tfstate" \
+                  -backend-config="use_azuread_auth=true"
+                terraform validate
+                terraform plan -input=false -var-file=s01.tfvars -out=tfplan
+                terraform show -json tfplan > plan.json
+          - script: |
+              docker run --rm -v "$(Build.SourcesDirectory)":/w -w /w openpolicyagent/conftest:v0.71.1 \
+                test -p policy-as-code/conftest/policy $(workdir)/plan.json
+            displayName: conftest nad plánem (pravidla AcmeSoft v Rego)
+          - publish: $(workdir)/tfplan
+            artifact: tfplan
+
+  - stage: Apply
+    displayName: Apply (po schválení)
+    dependsOn: Plan
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'))
+    jobs:
+      - deployment: apply
+        environment: acmesoft-prod
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - download: current
+                  artifact: tfplan
+                - task: AzureCLI@2
+                  displayName: terraform apply (přesně schválený plán)
+                  inputs:
+                    azureSubscription: $(serviceConnection)
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    workingDirectory: $(workdir)
+                    inlineScript: |
+                      set -e
+                      export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+                      cp $(Pipeline.Workspace)/tfplan/tfplan .
+                      terraform init -input=false \
+                        -backend-config="resource_group_name=$(tfstateRg)" \
+                        -backend-config="storage_account_name=$(tfstateSa)" \
+                        -backend-config="container_name=tfstate" \
+                        -backend-config="key=hub-spoke.tfstate" \
+                        -backend-config="use_azuread_auth=true"
+                      terraform apply -input=false tfplan

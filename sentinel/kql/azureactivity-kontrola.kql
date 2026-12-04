@@ -1,0 +1,6 @@
+// Kontrola, že konektor Azure Activity posílá data (spusťte v Logs workspace)
+AzureActivity
+| where TimeGenerated > ago(1h)
+| summarize Pocet = count(), Posledni = max(TimeGenerated), Zpozdeni = avg(ingestion_time() - TimeGenerated)
+    by CategoryValue
+| order by Pocet desc

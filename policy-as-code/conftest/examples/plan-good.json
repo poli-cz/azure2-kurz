@@ -1,0 +1,98 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.9.8",
+  "resource_changes": [
+    {
+      "address": "module.spoke[\"erp\"].azurerm_virtual_network.this",
+      "mode": "managed",
+      "type": "azurerm_virtual_network",
+      "name": "this",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "vnet-erp-prod-weu-s01",
+          "location": "westeurope",
+          "address_space": [
+            "10.1.0.0/16"
+          ],
+          "tags": {
+            "CostCenter": "CC-ERP",
+            "Owner": "platforma@acmesoft.example",
+            "Environment": "prod",
+            "Application": "erp",
+            "DataClass": "confidential"
+          }
+        }
+      },
+      "module_address": "module.spoke[\"erp\"]"
+    },
+    {
+      "address": "module.spoke[\"erp\"].azurerm_subnet.this[\"snet-app\"]",
+      "mode": "managed",
+      "type": "azurerm_subnet",
+      "name": "this",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "snet-app",
+          "address_prefixes": [
+            "10.1.0.0/24"
+          ],
+          "default_outbound_access_enabled": false
+        }
+      },
+      "module_address": "module.spoke[\"erp\"]",
+      "index": "snet-app"
+    },
+    {
+      "address": "module.spoke[\"erp\"].azurerm_network_security_group.this[\"snet-app\"]",
+      "mode": "managed",
+      "type": "azurerm_network_security_group",
+      "name": "this",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "nsg-erp-prod-weu-s01-snet-app",
+          "location": "westeurope",
+          "tags": {
+            "CostCenter": "CC-ERP",
+            "Owner": "platforma@acmesoft.example",
+            "Environment": "prod",
+            "Application": "erp",
+            "DataClass": "confidential"
+          }
+        }
+      },
+      "module_address": "module.spoke[\"erp\"]",
+      "index": "snet-app"
+    },
+    {
+      "address": "module.spoke[\"erp\"].azurerm_subnet_network_security_group_association.this[\"snet-app\"]",
+      "mode": "managed",
+      "type": "azurerm_subnet_network_security_group_association",
+      "name": "this",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {}
+      },
+      "module_address": "module.spoke[\"erp\"]",
+      "index": "snet-app"
+    }
+  ]
+}

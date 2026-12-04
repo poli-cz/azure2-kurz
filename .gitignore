@@ -1,0 +1,13 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+# lokální proměnné a tajemství
+*.auto.tfvars
+.env
+backend.hcl
+# Checkov/Trivy výstupy mimo ukázky
+results_*.txt
+results_*.sarif

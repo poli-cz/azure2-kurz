@@ -1,0 +1,92 @@
+# docker run --rm -v $PWD/examples:/w bridgecrew/checkov -d /w/tfstate-oprava --compact   (Checkov 3.4.11, 27. 11. 2026)
+
+       _               _
+   ___| |__   ___  ___| | _______   __
+  / __| '_ \ / _ \/ __| |/ / _ \ \ / /
+ | (__| | | |  __/ (__|   < (_) \ V /
+  \___|_| |_|\___|\___|_|\_\___/ \_/
+
+By Prisma Cloud | version: 3.4.11 
+
+terraform scan results:
+
+Passed checks: 13, Failed checks: 0, Skipped checks: 5
+
+Check: CKV_AZURE_244: "Avoid the use of local users for Azure Storage unless necessary"
+	PASSED for resource: azurerm_storage_account.tfstate
+	File: /main.tf:39-72
+	Guide: https://docs.prismacloud.io/en/enterprise-edition/policy-reference/azure-policies/azure-general-policies/bc-azure-244
+Check: CKV_AZURE_36: "Ensure 'Trusted Microsoft Services' is enabled for Storage Account access"
+	PASSED for resource: azurerm_storage_account.tfstate
+	File: /main.tf:39-72
+	Guide: https://docs.prismacloud.io/en/enterprise-edition/policy-reference/azure-policies/azure-networking-policies/enable-trusted-microsoft-services-for-storage-account-access
+Check: CKV_AZURE_190: "Ensure that Storage blobs restrict public access"
+	PASSED for resource: azurerm_storage_account.tfstate
+	File: /main.tf:39-72
+	Guide: https://docs.prismacloud.io/en/enterprise-edition/policy-reference/azure-policies/azure-networking-policies/azr-networking-190
+Check: CKV_AZURE_206: "Ensure that Storage Accounts use replication"
+	PASSED for resource: azurerm_storage_account.tfstate
+	File: /main.tf:39-72
+	Guide: https://docs.prismacloud.io/en/enterprise-edition/policy-reference/azure-policies/azure-general-policies/azr-general-206
+Check: CKV_AZURE_3: "Ensure that 'enable_https_traffic_only' is enabled"
+	PASSED for resource: azurerm_storage_account.tfstate
+	File: /main.tf:39-72
+	Guide: https://docs.prismacloud.io/en/enterprise-edition/policy-reference/azure-policies/azure-general-policies/azr-general-3
+Check: CKV_AZURE_43: "Ensure Storage Accounts adhere to the naming rules"
+	PASSED for resource: azurerm_storage_account.tfstate
+	File: /main.tf:39-72
+	Guide: https://docs.prismacloud.io/en/enterprise-edition/policy-reference/azure-policies/azure-storage-policies/ensure-storage-accounts-adhere-to-the-naming-rules
+Check: CKV_AZURE_44: "Ensure Storage Account is using the latest version of TLS encryption"
+	PASSED for resource: azurerm_storage_account.tfstate
+	File: /main.tf:39-72
+	Guide: https://docs.prismacloud.io/en/enterprise-edition/policy-reference/azure-policies/azure-storage-policies/bc-azr-storage-2
+Check: CKV_AZURE_34: "Ensure that 'Public access level' is set to Private for blob containers"
+	PASSED for resource: azurerm_storage_container.tfstate
+	File: /main.tf:74-79
+	Guide: https://docs.prismacloud.io/en/enterprise-edition/policy-reference/azure-policies/azure-networking-policies/set-public-access-level-to-private-for-blob-containers
+Check: CKV2_AZURE_8: "Ensure the storage container storing the activity logs is not publicly accessible"
+	PASSED for resource: azurerm_storage_container.tfstate
+	File: /main.tf:74-79
+	Guide: https://docs.prismacloud.io/en/enterprise-edition/policy-reference/azure-policies/azure-logging-policies/ensure-the-storage-container-storing-the-activity-logs-is-not-publicly-accessible
+Check: CKV2_AZURE_47: "Ensure storage account is configured without blob anonymous access"
+	PASSED for resource: azurerm_storage_account.tfstate
+	File: /main.tf:39-72
+	Guide: https://docs.prismacloud.io/en/enterprise-edition/policy-reference/azure-policies/azure-iam-policies/bc-azure-2-47
+Check: CKV2_AZURE_38: "Ensure soft-delete is enabled on Azure storage account"
+	PASSED for resource: azurerm_storage_account.tfstate
+	File: /main.tf:39-72
+	Guide: https://docs.prismacloud.io/en/enterprise-edition/policy-reference/azure-policies/azure-general-policies/bc-azure-2-38
+Check: CKV2_AZURE_40: "Ensure storage account is not configured with Shared Key authorization"
+	PASSED for resource: azurerm_storage_account.tfstate
+	File: /main.tf:39-72
+	Guide: https://docs.prismacloud.io/en/enterprise-edition/policy-reference/azure-policies/azure-iam-policies/bc-azure-2-40
+Check: CKV2_AZURE_41: "Ensure storage account is configured with SAS expiration policy"
+	PASSED for resource: azurerm_storage_account.tfstate
+	File: /main.tf:39-72
+	Guide: https://docs.prismacloud.io/en/enterprise-edition/policy-reference/azure-policies/azure-iam-policies/bc-azure-2-41
+Check: CKV_AZURE_33: "Ensure Storage logging is enabled for Queue service for read, write and delete requests"
+	SKIPPED for resource: azurerm_storage_account.tfstate
+	Suppress comment: Queue service se nepoužívá, logování front není potřeba
+	File: /main.tf:39-72
+	Guide: https://docs.prismacloud.io/en/enterprise-edition/policy-reference/azure-policies/azure-logging-policies/enable-requests-on-storage-logging-for-queue-service
+Check: CKV_AZURE_59: "Ensure that Storage accounts disallow public access"
+	SKIPPED for resource: azurerm_storage_account.tfstate
+	Suppress comment: Veřejný endpoint nutný pro GitHub-hosted runner; přístup jen přes Entra ID bez klíčů
+	File: /main.tf:39-72
+	Guide: https://docs.prismacloud.io/en/enterprise-edition/policy-reference/azure-policies/azure-networking-policies/ensure-that-storage-accounts-disallow-public-access
+Check: CKV2_AZURE_21: "Ensure Storage logging is enabled for Blob service for read requests"
+	SKIPPED for resource: azurerm_storage_container.tfstate
+	Suppress comment: Logování čtení blobů řeší diagnostic settings na úrovni účtu (kapitola 07)
+	File: /main.tf:74-79
+	Guide: https://docs.prismacloud.io/en/enterprise-edition/policy-reference/azure-policies/azure-logging-policies/ensure-storage-logging-is-enabled-for-blob-service-for-read-requests
+Check: CKV2_AZURE_1: "Ensure storage for critical data are encrypted with Customer Managed Key"
+	SKIPPED for resource: azurerm_storage_account.tfstate
+	Suppress comment: CMK pro stav není požadavek AcmeSoft, stačí klíče platformy
+	File: /main.tf:39-72
+	Guide: https://docs.prismacloud.io/en/enterprise-edition/policy-reference/azure-policies/azure-general-policies/ensure-storage-for-critical-data-are-encrypted-with-customer-managed-key
+Check: CKV2_AZURE_33: "Ensure storage account is configured with private endpoint"
+	SKIPPED for resource: azurerm_storage_account.tfstate
+	Suppress comment: Private Endpoint je v lab zbytečný; v produkci ano (pak i public_network_access_enabled = false)
+	File: /main.tf:39-72
+	Guide: https://docs.prismacloud.io/en/enterprise-edition/policy-reference/azure-policies/azure-general-policies/bc-azure-2-33
+

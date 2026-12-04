@@ -1,0 +1,7 @@
+# docker run --rm -v $PWD/conftest:/w -w /w openpolicyagent/conftest test -p policy examples/plan-bad.json   (Conftest 0.71.1, 27. 11. 2026)
+FAIL - examples/plan-bad.json - main - azurerm_public_ip.erp_vm: veřejná IP je povolená jen pro firewall v hubu (pip-afw-*)
+FAIL - examples/plan-bad.json - main - module.spoke["erp"].azurerm_subnet.this["snet-app"]: nastavte default_outbound_access_enabled = false (odchozí provoz přes NAT Gateway nebo firewall)
+FAIL - examples/plan-bad.json - main - module.spoke["erp"].azurerm_subnet.this["snet-app"]: podsíť nemá NSG (chybí azurerm_subnet_network_security_group_association)
+FAIL - examples/plan-bad.json - main - module.spoke["erp"].azurerm_virtual_network.this: chybí povinné tagy ["CostCenter"]
+
+10 tests, 6 passed, 0 warnings, 4 failures, 0 exceptions

@@ -1,0 +1,12 @@
+// Mini-lab 7, krok 10: burn rate po hodinách na stejných syntetických datech.
+// Očekávaný výsledek: nejhorší hodina 133,3 (4 chyby z 60 požadavků), další dvě hodiny s jednou chybou 33,3.
+// Poslední hodina řady má jen 41 požadavků a jedna chyba by v ní vypadala hůř, proto se počítají jen celé hodiny.
+let slo = 99.95;
+let pozadavky = range i from 1 to 40000 step 1
+| extend TimeGenerated = datetime(2026-11-01) + i * 1m,
+         Success = not(i % 4999 == 0 or i between (30000 .. 30003));
+pozadavky
+| summarize Celkem = count(), Spatne = countif(not(Success)) by bin(TimeGenerated, 1h)
+| where Celkem == 60    // jen celé hodiny
+| extend BurnRate = round((todouble(Spatne) / Celkem) / ((100 - slo) / 100), 1)
+| top 3 by BurnRate

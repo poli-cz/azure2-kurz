@@ -1,0 +1,12 @@
+// Workshop 2, kontrola řetězce: vytvořilo pravidlo alert a incident se štítkem?
+// SecurityIncident má řádek pro každou změnu incidentu, arg_max nechá jen poslední stav.
+SecurityAlert
+| where AlertName startswith "AZ2"
+| join kind=leftouter (
+    SecurityIncident
+    | summarize arg_max(TimeGenerated, *) by IncidentNumber
+    | mv-expand AlertId = AlertIds to typeof(string)
+    | project AlertId, IncidentNumber, Labels, Status
+    ) on $left.SystemAlertId == $right.AlertId
+| project TimeGenerated, AlertName, IncidentNumber, Status, Labels
+| order by TimeGenerated desc

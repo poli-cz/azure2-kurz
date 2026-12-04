@@ -1,0 +1,14 @@
+// parse rozloží text na sloupce, mv-expand udělá z prvků pole samostatné řádky. Běží bez dat.
+// Očekávaný výsledek: boty 2/0, ponozky 1/0, bunda 1/1, cepice 1/0 (Kusu/Neuspesne).
+datatable(Zprava:string, Polozky:dynamic)
+[
+  "order=1001 status=OK ms=230",     dynamic(["boty","ponozky"]),
+  "order=1002 status=FAILED ms=5000", dynamic(["bunda"]),
+  "order=1003 status=OK ms=410",     dynamic(["boty","cepice"])
+]
+| parse Zprava with "order=" Objednavka:long " status=" Stav " ms=" Ms:long
+| mv-expand Polozka = Polozky to typeof(string)
+| summarize Kusu = count(),
+            Neuspesne = countif(Stav == "FAILED"),
+            MaxMs = max(Ms)
+    by Polozka

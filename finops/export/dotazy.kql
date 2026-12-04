@@ -1,0 +1,27 @@
+// Dotazy nad daty FOCUS ve FinOps hubs (Azure Data Explorer nebo Microsoft Fabric).
+// FinOps hubs nabízejí funkci Costs() se sloupci FOCUS; v jiném úložišti nahraďte Costs() názvem své tabulky.
+
+// 1) Showback: náklady za minulý měsíc podle tagu CostCenter
+Costs()
+| where ChargePeriodStart >= startofmonth(now(), -1) and ChargePeriodStart < startofmonth(now())
+| extend CostCenter = tostring(Tags['CostCenter'])
+| summarize EffectiveCost = sum(EffectiveCost) by CostCenter
+| order by EffectiveCost desc
+
+// 2) Kolik nákladů nemá tag CostCenter (cíl AcmeSoft je pod 5 %)
+Costs()
+| where ChargePeriodStart >= startofmonth(now())
+| summarize Total = sum(EffectiveCost), Untagged = sumif(EffectiveCost, isempty(tostring(Tags['CostCenter'])))
+| extend UntaggedPct = round(100.0 * Untagged / Total, 1)
+
+// 3) Effective Savings Rate za posledních 30 dní
+Costs()
+| where ChargePeriodStart >= ago(30d)
+| summarize ListCost = sum(ListCost), EffectiveCost = sum(EffectiveCost)
+| extend ESR = round(100.0 * (ListCost - EffectiveCost) / ListCost, 1)
+
+// 4) Denní náklad e-shopu jako časová řada (pro graf a kontrolu anomálií)
+Costs()
+| where ChargePeriodStart >= ago(60d) and tostring(Tags['Application']) == 'eshop'
+| summarize Daily = sum(EffectiveCost) by bin(ChargePeriodStart, 1d)
+| render timechart

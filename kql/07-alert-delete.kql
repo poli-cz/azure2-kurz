@@ -1,0 +1,13 @@
+// Mini-lab 7: dotaz pro log search alert „smazání prostředku“ nad tabulkou AzureActivity.
+// Nahraďte student01 svým účtem, ve sdíleném předplatném jinak alert spustí i ostatní.
+// Nastavení pravidla: Measure Table rows, Aggregation granularity 30 minutes, Threshold > 0, Frequency 5 minutes.
+// Activity log dorazí do workspace za 3 až 20 minut. Pravidlo proto hledá v 30 minutách a ingestion_time() vybere
+// jen záznamy, které přibyly od minulého běhu (5 minut a minuta rezervy, výjimečně proto přijdou dva e-maily).
+// Při ručním zkoušení v Logs smažte řádek s ingestion_time(), jinak uvidíte jen posledních šest minut.
+AzureActivity
+| where TimeGenerated > ago(30m)
+| where ingestion_time() > ago(6m)
+| where OperationNameValue endswith "/DELETE"
+| where ActivityStatusValue == "Success"
+| where Caller startswith "student01@"
+| project TimeGenerated, Caller, OperationNameValue, ResourceGroup, _ResourceId

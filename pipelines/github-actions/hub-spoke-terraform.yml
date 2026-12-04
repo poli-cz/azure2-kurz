@@ -1,0 +1,101 @@
+# Pipeline pro hub-spoke v Terraformu (GitHub Actions).
+# Zkopírujte do svého repa jako .github/workflows/hub-spoke-terraform.yml.
+# Přihlášení přes OIDC (ARM_USE_OIDC) user-assigned managed identitou, stav v Azure Storage přes Entra ID.
+# Proměnné repozitáře: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, TFSTATE_RG, TFSTATE_SA
+# Environment "production" s Required reviewers.
+name: hub-spoke-terraform
+
+on:
+  pull_request:
+    paths:
+      - "hub-spoke/terraform/**"
+  push:
+    branches: [main]
+    paths:
+      - "hub-spoke/terraform/**"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  ARM_USE_OIDC: "true"
+  ARM_USE_AZUREAD: "true"
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  TF_IN_AUTOMATION: "true"
+  WORKDIR: hub-spoke/terraform
+
+jobs:
+  plan:
+    name: Fmt, validate, Checkov, plan a conftest
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ env.WORKDIR }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "~1.9"
+          terraform_wrapper: false
+      - name: terraform fmt
+        run: terraform fmt -check -recursive
+      - name: terraform init (stav v Azure Storage)
+        run: |
+          terraform init -input=false \
+            -backend-config="resource_group_name=${{ vars.TFSTATE_RG }}" \
+            -backend-config="storage_account_name=${{ vars.TFSTATE_SA }}" \
+            -backend-config="container_name=tfstate" \
+            -backend-config="key=hub-spoke.tfstate"
+      - name: terraform validate
+        run: terraform validate
+      - name: Checkov (statická kontrola kódu)
+        working-directory: .
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE":/w -w /w bridgecrew/checkov:3.4.11 \
+            --config-file policy-as-code/checkov/.checkov.yaml -d hub-spoke/terraform
+      - name: terraform plan
+        run: terraform plan -input=false -var-file=s01.tfvars -out=tfplan
+      - name: conftest nad plánem (pravidla AcmeSoft v Rego)
+        run: |
+          terraform show -json tfplan > plan.json
+          docker run --rm -v "$GITHUB_WORKSPACE":/w -w /w openpolicyagent/conftest:v0.71.1 \
+            test -p policy-as-code/conftest/policy "$WORKDIR/plan.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tfplan
+          path: ${{ env.WORKDIR }}/tfplan
+          retention-days: 1
+
+  apply:
+    name: Apply (po schválení)
+    needs: plan
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency: hub-spoke-production
+    defaults:
+      run:
+        working-directory: ${{ env.WORKDIR }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "~1.9"
+          terraform_wrapper: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: tfplan
+          path: ${{ env.WORKDIR }}
+      - name: terraform init
+        run: |
+          terraform init -input=false \
+            -backend-config="resource_group_name=${{ vars.TFSTATE_RG }}" \
+            -backend-config="storage_account_name=${{ vars.TFSTATE_SA }}" \
+            -backend-config="container_name=tfstate" \
+            -backend-config="key=hub-spoke.tfstate"
+      - name: terraform apply (přesně schválený plán)
+        run: terraform apply -input=false tfplan

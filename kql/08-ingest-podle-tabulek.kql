@@ -1,0 +1,6 @@
+// Kolik GB přiteklo do jednotlivých tabulek za 30 dní a za co se platí. Podklad pro volbu plánu Basic nebo Auxiliary.
+// Ve workspace z Workshopu 2 čekejte hlavně AzureActivity s IsBillable false (ingest zdarma).
+Usage
+| where TimeGenerated > ago(30d)
+| summarize GB = round(sum(Quantity) / 1024, 3) by DataType, IsBillable
+| order by GB desc

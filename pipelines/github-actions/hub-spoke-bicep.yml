@@ -1,0 +1,90 @@
+# Pipeline pro hub-spoke v Bicep (GitHub Actions).
+# Zkopírujte do svého repa jako .github/workflows/hub-spoke-bicep.yml (repo musí obsahovat složky hub-spoke/ a policy-as-code/).
+# Přihlášení do Azure přes OIDC: user-assigned managed identity s federovaným přihlášením, žádné tajemství v GitHubu.
+# Proměnné repozitáře (Settings > Secrets and variables > Actions > Variables):
+#   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID  (vypíše je setup-oidc.sh)
+# Environment "production" s Required reviewers (Settings > Environments) = schválení před nasazením.
+name: hub-spoke-bicep
+
+on:
+  pull_request:
+    paths:
+      - "hub-spoke/bicep/**"
+  push:
+    branches: [main]
+    paths:
+      - "hub-spoke/bicep/**"
+  workflow_dispatch:
+
+permissions:
+  id-token: write # vydání OIDC tokenu pro azure/login
+  contents: read
+
+env:
+  LOCATION: westeurope
+  TEMPLATE: hub-spoke/bicep/main.bicep
+  PARAMS: hub-spoke/bicep/main.bicepparam
+
+jobs:
+  validate:
+    name: Build, lint a Checkov
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # nahrání SARIF do záložky Security (veřejné repo nebo GitHub Advanced Security)
+    steps:
+      - uses: actions/checkout@v6
+      - name: Bicep build a linter (bicepconfig.json)
+        run: az bicep build --file "$TEMPLATE" --stdout > /dev/null
+      - name: Checkov (Policy-as-Code)
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE":/w -w /w bridgecrew/checkov:3.4.11 \
+            --config-file policy-as-code/checkov/.checkov.yaml -d hub-spoke/bicep
+      - name: Výsledky Checkov do záložky Security
+        if: always()
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: results.sarif
+        continue-on-error: true
+
+  what-if:
+    name: What-if
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Přihlášení do Azure (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: az deployment sub what-if
+        run: |
+          az deployment sub what-if --location "$LOCATION" --name "hub-spoke-${{ github.run_number }}" \
+            --template-file "$TEMPLATE" --parameters "$PARAMS" | tee whatif.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: whatif
+          path: whatif.txt
+          retention-days: 7
+
+  deploy:
+    name: Nasazení (po schválení)
+    needs: what-if
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production # Required reviewers: nasazení čeká na schválení
+    concurrency: hub-spoke-production
+    steps:
+      - uses: actions/checkout@v6
+      - name: Přihlášení do Azure (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: az deployment sub create
+        run: |
+          az deployment sub create --location "$LOCATION" --name "hub-spoke-${{ github.run_number }}" \
+            --template-file "$TEMPLATE" --parameters "$PARAMS"

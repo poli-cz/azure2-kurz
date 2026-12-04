@@ -1,0 +1,12 @@
+// Dotaz pro log search alert „rychlé spalování rozpočtu“ e-shopu: okno 1 h, práh burn rate 14,4.
+// Pravidlo: každých 5 minut, Measurement Table rows, Threshold > 0 (dotaz vrátí řádek jen při překročení).
+let slo = 99.95;
+let limitMs = 1000;
+let prah = 14.4;
+AppRequests
+| where TimeGenerated > ago(1h)
+| where AppRoleName == "eshop-api"
+| extend Dobry = toint(ResultCode) < 500 and DurationMs <= limitMs
+| summarize Celkem = sum(ItemCount), Spatne = sumif(ItemCount, not(Dobry))
+| extend BurnRate = (todouble(Spatne) / Celkem) / ((100 - slo) / 100)
+| where Celkem > 0 and BurnRate >= prah

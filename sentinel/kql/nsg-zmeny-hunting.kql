@@ -1,0 +1,11 @@
+// Hledání (hunting): všechny změny NSG pravidel za 24 hodin, bez filtru na porty
+// Hodí se, když pravidlo z nsg-open-mgmt-port.kql nic nevrací a chcete vidět, co v Properties opravdu je.
+// Jedna změna má víc řádků (Start, Accept, Success). Obsah pravidla NSG je ve sloupci RequestBody nebo ResponseBody.
+AzureActivity
+| where TimeGenerated > ago(24h)
+| where OperationNameValue =~ "MICROSOFT.NETWORK/NETWORKSECURITYGROUPS/SECURITYRULES/WRITE"
+| extend Vlastnosti = parse_json(Properties)
+| project TimeGenerated, Prijato = ingestion_time(), Caller, ActivityStatusValue, _ResourceId,
+          RequestBody = parse_json(tostring(Vlastnosti.requestbody)),
+          ResponseBody = parse_json(tostring(Vlastnosti.responseBody))
+| order by TimeGenerated desc

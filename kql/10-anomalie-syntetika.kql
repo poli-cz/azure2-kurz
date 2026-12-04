@@ -1,0 +1,14 @@
+// Mini-lab 7, krok 6: anomálie v denním objemu logů na syntetických datech (běží v každém workspace, i v prázdném).
+// 28 dní, pracovní den 10 GB, víkend 4 GB. Dvě vložené poruchy: ve středu 18. 11. přišlo 20 GB a ve čtvrtek 26. 11. jen 4 GB.
+// Očekávaný výsledek: 2 řádky, 18. 11. 20 GB Anomalie 1 a 26. 11. 4 GB Anomalie -1, Ocekavano u obou 10.1.
+// Pevný práh „pod 3 GB“ by čtvrtek se 4 GB nenašel, protože 4 GB je o víkendu běžná hodnota.
+let start = datetime(2026-11-02);    // pondělí
+range i from 0 to 27 step 1
+| extend TimeGenerated = start + i * 1d
+| extend GBden = case(i == 16, 20.0, i == 24, 4.0, i % 7 >= 5, 4.0, 10.0)
+| make-series GB = sum(GBden) default = 0.0
+    on TimeGenerated from start to start + 28d step 1d
+| extend (Anomalie, Skore, Ocekavano) = series_decompose_anomalies(GB, 1.5, 7)
+| mv-expand TimeGenerated to typeof(datetime), GB to typeof(double), Anomalie to typeof(int), Ocekavano to typeof(double)
+| where Anomalie != 0
+| project TimeGenerated, GB, Anomalie, Ocekavano = round(Ocekavano, 1)

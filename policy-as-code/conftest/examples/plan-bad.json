@@ -1,0 +1,81 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.9.8",
+  "resource_changes": [
+    {
+      "address": "module.spoke[\"erp\"].azurerm_virtual_network.this",
+      "mode": "managed",
+      "type": "azurerm_virtual_network",
+      "name": "this",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "vnet-erp-prod-weu-s01",
+          "location": "westeurope",
+          "address_space": [
+            "10.1.0.0/16"
+          ],
+          "tags": {
+            "Owner": "platforma@acmesoft.example",
+            "Environment": "prod",
+            "Application": "erp",
+            "DataClass": "confidential"
+          }
+        }
+      },
+      "module_address": "module.spoke[\"erp\"]"
+    },
+    {
+      "address": "module.spoke[\"erp\"].azurerm_subnet.this[\"snet-app\"]",
+      "mode": "managed",
+      "type": "azurerm_subnet",
+      "name": "this",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "snet-app",
+          "address_prefixes": [
+            "10.1.0.0/24"
+          ],
+          "default_outbound_access_enabled": true
+        }
+      },
+      "module_address": "module.spoke[\"erp\"]",
+      "index": "snet-app"
+    },
+    {
+      "address": "azurerm_public_ip.erp_vm",
+      "mode": "managed",
+      "type": "azurerm_public_ip",
+      "name": "erp_vm",
+      "provider_name": "registry.terraform.io/hashicorp/azurerm",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "name": "pip-vm-erp-prod-weu-s01",
+          "location": "westeurope",
+          "allocation_method": "Static",
+          "sku": "Standard",
+          "tags": {
+            "CostCenter": "CC-ERP",
+            "Owner": "platforma@acmesoft.example",
+            "Environment": "prod",
+            "Application": "erp",
+            "DataClass": "confidential"
+          }
+        }
+      }
+    }
+  ]
+}

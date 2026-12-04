@@ -1,0 +1,22 @@
+// AZ2 – nové přiřazení role Owner (nebo jiné privilegované role) v Azure RBAC
+// Vychází z vestavěného pravidla „Suspicious granting of permissions to an account“ (řešení Azure Activity).
+// V tréninkovém prostředí roli Owner přiřadit nesmíte (podmínka delegace), pravidlo proto otestujete rolí Reader
+// (seznam privilegovane rozšiřte o GUID Reader acdd72a7-3385-48ef-bd42-f606fba81ae7).
+let privilegovane = dynamic([
+    "8e3af657-a8ff-443c-a75c-2fe8c4bcb635",   // Owner
+    "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9",   // User Access Administrator
+    "f58310d9-a9f6-439a-9e8d-f62e7b41a168"    // Role Based Access Control Administrator
+]);
+AzureActivity
+| where ingestion_time() > ago(10m)
+| where OperationNameValue =~ "MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE"
+| where ActivityStatusValue !in~ ("Failure", "Failed")
+| extend Vlastnosti = parse_json(Properties)
+| extend Pozadavek = parse_json(coalesce(tostring(Vlastnosti.requestbody), tostring(Vlastnosti.responseBody)))
+// velikost písmen v názvech polí se liší podle nástroje, který roli přiřadil
+| extend RoleDefinitionId = coalesce(tostring(Pozadavek.Properties.RoleDefinitionId), tostring(Pozadavek.properties.roleDefinitionId))
+| extend PrincipalId = coalesce(tostring(Pozadavek.Properties.PrincipalId), tostring(Pozadavek.properties.principalId))
+| extend RoleId = tolower(tostring(split(RoleDefinitionId, "/")[-1]))
+| where RoleId in (privilegovane)
+| summarize TimeGenerated = max(TimeGenerated)
+    by Caller, CallerIpAddress, RoleId, PrincipalId, Scope = tolower(_ResourceId), SubscriptionId

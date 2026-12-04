@@ -1,0 +1,14 @@
+// Přehled požadavků aplikace po pěti minutách: počet, chyby a 95. percentil doby odezvy.
+// Tabulka: AppRequests (workspace-based Application Insights). Kapitola Provoz, slide „Anatomie dotazu KQL“.
+// ItemCount vrací i záznamy vynechané vzorkováním (sampling), proto sum(ItemCount) místo count().
+AppRequests
+| where TimeGenerated > ago(1h)
+| where AppRoleName == "eshop-api"
+| summarize
+    Pozadavky = sum(ItemCount),
+    Chyby     = sumif(ItemCount, Success == false),
+    P95ms     = percentile(DurationMs, 95)
+    by bin(TimeGenerated, 5m)
+| extend ChybovostPct = round(100.0 * Chyby / Pozadavky, 2)
+| order by TimeGenerated asc
+| render timechart

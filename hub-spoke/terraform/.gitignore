@@ -1,0 +1,5 @@
+# místní plán a místní stav z části B labu 06, do gitu ani do pipeline nepatří
+*_override.tf
+tfplan
+plan.json
+.terraform/

@@ -1,0 +1,12 @@
+// SLI e-shopu za 30 dní a zbytek error budgetu nad skutečnými daty Application Insights.
+// Dobrý požadavek = bez chyby serveru (5xx) a rychlejší než limitMs. SLO e-shopu AcmeSoft je 99,95 %.
+let slo = 99.95;
+let limitMs = 1000;
+AppRequests
+| where TimeGenerated > ago(30d)
+| where AppRoleName == "eshop-api"
+| extend Dobry = toint(ResultCode) < 500 and DurationMs <= limitMs
+| summarize Celkem = sum(ItemCount), Spatne = sumif(ItemCount, not(Dobry))
+| extend SLI = round(100.0 * (Celkem - Spatne) / Celkem, 3),
+         Povoleno = Celkem * (100 - slo) / 100
+| extend ZbyvaPct = round(100.0 * (Povoleno - Spatne) / Povoleno, 1)

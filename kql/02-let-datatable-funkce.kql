@@ -1,0 +1,23 @@
+// let, datatable a vlastní tabulková funkce. Běží v jakémkoli workspace, nepotřebuje žádná data.
+// Očekávaný výsledek: eshop-api Celkem 5, Spatne 2, SLI 60; erp-api Celkem 2, Spatne 1, SLI 50.
+let prahMs = 1000;
+let pozadavky = datatable(AppRoleName:string, ResultCode:string, DurationMs:real)
+[
+  "eshop-api", "200",  180.0,
+  "eshop-api", "500", 3020.0,
+  "eshop-api", "200", 1450.0,
+  "eshop-api", "404",   95.0,
+  "eshop-api", "200",  210.0,
+  "erp-api",   "504", 5000.0,
+  "erp-api",   "200",  240.0
+];
+// Špatný požadavek = chyba serveru (5xx) nebo odezva nad prahMs. Chyba klienta 404 se nepočítá.
+let Kvalita = (T:(AppRoleName:string, ResultCode:string, DurationMs:real)) {
+  T
+  | summarize Celkem = count(),
+              Spatne = countif(toint(ResultCode) >= 500 or DurationMs > prahMs)
+      by AppRoleName
+  | extend SLI = round(100.0 * (Celkem - Spatne) / Celkem, 1)
+};
+pozadavky
+| invoke Kvalita()

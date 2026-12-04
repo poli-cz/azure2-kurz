@@ -1,0 +1,10 @@
+// Mini-lab 4: nezdravá doporučení Defender for Cloud ve vašem předplatném (Azure Resource Graph)
+// Cloud Shell:  az graph query --first 20 -q "$(grep -v '^//' sentinel/kql/dfc-recommendations.kql)" -o table   (z kořene repa)
+securityresources
+| where type == 'microsoft.security/assessments'
+| extend status = tostring(properties.status.code),
+         name = tostring(properties.displayName),
+         sev = tostring(properties.metadata.severity)
+| where status == 'Unhealthy'
+| summarize zdroje = count() by name, sev
+| order by zdroje desc

@@ -1,0 +1,7 @@
+// Celá distribuovaná trasa jedné operace (OperationId = trace-id) přes požadavky, závislosti a výjimky.
+// OperationId zkopírujte z End-to-end transaction details nebo z výsledku 03-join-zavislosti.kql.
+let op = "4bf92f3577b34da6a3ce929d0e0e4736";
+union AppRequests, AppDependencies, AppExceptions
+| where TimeGenerated > ago(1d) and OperationId == op
+| project TimeGenerated, Type, AppRoleName, Name, Target, DurationMs, Success, ResultCode, ExceptionType, Id, ParentId
+| order by TimeGenerated asc

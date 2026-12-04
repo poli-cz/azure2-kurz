@@ -1,0 +1,6 @@
+# Zkopírujte do backend.hcl a doplňte název svého účtu úložiště (vytvoří ho skript ../../pipelines/github-actions/setup-oidc.sh)
+resource_group_name  = "rg-iac-prod-weu-s01"
+storage_account_name = "sttfstateweus01"
+container_name       = "tfstate"
+key                  = "hub-spoke.tfstate"
+use_azuread_auth     = true

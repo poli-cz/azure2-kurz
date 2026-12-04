@@ -1,0 +1,12 @@
+// Mini-lab 7, krok 9: SLI a error budget na syntetických datech (běží v jakémkoli workspace).
+// 40 000 požadavků po minutě (asi 28 dní), 8 jednotlivých chyb a jeden výpadek se 4 chybami za sebou.
+// Očekávaný výsledek: Celkem 40000, Spatne 12, SLI 99.97, Povoleno 20, SpotrebaPct 60.
+let slo = 99.95;
+let pozadavky = range i from 1 to 40000 step 1
+| extend TimeGenerated = datetime(2026-11-01) + i * 1m,
+         Success = not(i % 4999 == 0 or i between (30000 .. 30003));
+pozadavky
+| summarize Celkem = count(), Spatne = countif(Success == false)
+| extend SLI = round(100.0 * (Celkem - Spatne) / Celkem, 3),
+         Povoleno = round(Celkem * (100 - slo) / 100, 1)
+| extend SpotrebaPct = round(100.0 * Spatne / Povoleno, 1)

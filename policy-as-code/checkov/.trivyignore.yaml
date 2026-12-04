@@ -1,0 +1,6 @@
+# Výjimky pro Trivy (trivy config --ignorefile policy-as-code/checkov/.trivyignore.yaml …).
+# Stejná pravidla jako u Checkov: každá výjimka má důvod a datum revize.
+misconfigurations:
+  - id: AZU-0060
+    statement: CMK pro úložiště se rozhoduje podle DataClass, plošně se nevyžaduje
+    expired_at: 2027-06-30

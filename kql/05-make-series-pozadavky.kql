@@ -1,0 +1,7 @@
+// Hodinová řada počtu požadavků e-shopu za 14 dní a anomálie v ní (sezónnost se určí automaticky).
+AppRequests
+| where TimeGenerated > ago(14d) and AppRoleName == "eshop-api"
+| make-series Pozadavky = sum(ItemCount) default = 0
+    on TimeGenerated from ago(14d) to now() step 1h
+| extend (Anomalie, Skore, Ocekavano) = series_decompose_anomalies(Pozadavky, 2.5, -1, "linefit")
+| render timechart

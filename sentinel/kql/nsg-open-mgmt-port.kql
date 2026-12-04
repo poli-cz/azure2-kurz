@@ -1,0 +1,25 @@
+// AZ2 – NSG pravidlo otevírá port pro správu (22 nebo 3389) z internetu
+// Tabulka AzureActivity (konektor Azure Activity). Pravidlo Sentinelu: Scheduled, interval 5 min, lookback 30 min.
+// Filtr ingestion_time() bere jen nově přijaté záznamy, protože Activity log chodí se zpožděním 3 až 20 minut.
+// Okno 10 minut je delší než interval pravidla, takže se nic nevynechá. Opakovanou výstrahu spojí seskupení do jednoho incidentu.
+// Jedna změna zapíše víc záznamů (Start, Accept, Success). Obsah pravidla NSG nese jen některý z nich,
+// v poli requestbody (co uživatel poslal) nebo responseBody (co Azure uložil), proto se berou obě.
+let porty_spravy = dynamic(["22", "3389", "*"]);
+let zdroje_internet = dynamic(["*", "internet", "any", "0.0.0.0/0"]);
+AzureActivity
+| where ingestion_time() > ago(10m)
+| where OperationNameValue =~ "MICROSOFT.NETWORK/NETWORKSECURITYGROUPS/SECURITYRULES/WRITE"
+| where ActivityStatusValue !in~ ("Failure", "Failed")
+| extend Vlastnosti = parse_json(Properties)
+| extend Telo = coalesce(tostring(Vlastnosti.responseBody), tostring(Vlastnosti.requestbody))
+| extend Pravidlo = parse_json(Telo).properties
+| where tostring(Pravidlo.direction) =~ "Inbound" and tostring(Pravidlo.access) =~ "Allow"
+// jedno pole (destinationPortRange) nebo seznam (destinationPortRanges), totéž u zdrojových adres
+| extend Porty = iff(isnotempty(tostring(Pravidlo.destinationPortRange)), pack_array(tostring(Pravidlo.destinationPortRange)), Pravidlo.destinationPortRanges)
+| extend Zdroje = iff(isnotempty(tostring(Pravidlo.sourceAddressPrefix)), pack_array(tostring(Pravidlo.sourceAddressPrefix)), Pravidlo.sourceAddressPrefixes)
+| mv-expand Port = Porty to typeof(string)
+| where Port in (porty_spravy)
+| mv-expand Zdroj = Zdroje to typeof(string)
+| where tolower(Zdroj) in (zdroje_internet)
+| summarize TimeGenerated = max(TimeGenerated), Porty = make_set(Port), Zdroje = make_set(Zdroj)
+    by Caller, CallerIpAddress, NsgRule = tolower(_ResourceId), SubscriptionId

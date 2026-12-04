@@ -1,0 +1,156 @@
+# docker run --rm -v $PWD/examples:/w aquasec/trivy config /w/tfstate-nalez   (Trivy 0.76.2, 27. 11. 2026)
+
+Report Summary
+
+┌─────────┬───────────┬───────────────────┐
+│ Target  │   Type    │ Misconfigurations │
+├─────────┼───────────┼───────────────────┤
+│ .       │ terraform │         0         │
+├─────────┼───────────┼───────────────────┤
+│ main.tf │ terraform │         6         │
+└─────────┴───────────┴───────────────────┘
+Legend:
+- '-': Not scanned
+- '0': Clean (no security findings detected)
+
+
+main.tf (terraform)
+===================
+Tests: 6 (SUCCESSES: 0, FAILURES: 6)
+Failures: 6 (UNKNOWN: 0, LOW: 1, MEDIUM: 3, HIGH: 1, CRITICAL: 1)
+
+AZU-0007 (HIGH): Container allows public access.
+════════════════════════════════════════
+Storage container public access should be off. It can be configured for blobs only, containers and blobs or off entirely. The default is off, with no public access.
+Explicitly overriding publicAccess to anything other than off should be avoided.
+
+
+See https://avd.aquasec.com/misconfig/azu-0007
+────────────────────────────────────────
+ main.tf:35
+   via main.tf:32-36 (azurerm_storage_container.tfstate)
+────────────────────────────────────────
+  32   resource "azurerm_storage_container" "tfstate" {
+  33     name                  = "tfstate"
+  34     storage_account_id    = azurerm_storage_account.tfstate.id
+  35 [   container_access_type = "blob"
+  36   }
+────────────────────────────────────────
+
+
+AZU-0012 (CRITICAL): No network rules defined and default action allows access.
+════════════════════════════════════════
+The default_action for network rules should come into effect when no other rules are matched.
+The default action should be set to Deny.
+
+
+See https://avd.aquasec.com/misconfig/azu-0012
+────────────────────────────────────────
+ main.tf:22-30
+────────────────────────────────────────
+  22 ┌ resource "azurerm_storage_account" "tfstate" {
+  23 │   name                     = "sttfstateweus01"
+  24 │   resource_group_name      = azurerm_resource_group.tfstate.name
+  25 │   location                 = azurerm_resource_group.tfstate.location
+  26 │   account_tier             = "Standard"
+  27 │   account_replication_type = "LRS"
+  28 │ 
+  29 │   allow_nested_items_to_be_public = true
+  30 └ }
+────────────────────────────────────────
+
+
+AZU-0057 (MEDIUM): Storage account does not have logging enabled for any service.
+════════════════════════════════════════
+Storage Analytics logs detailed information about successful and failed requests to a storage service.
+This information can be used to monitor individual requests and to diagnose issues with a storage service.
+Logging should be enabled for at least one storage service type.
+
+
+See https://avd.aquasec.com/misconfig/azu-0057
+────────────────────────────────────────
+ main.tf:22-30
+────────────────────────────────────────
+  22 ┌ resource "azurerm_storage_account" "tfstate" {
+  23 │   name                     = "sttfstateweus01"
+  24 │   resource_group_name      = azurerm_resource_group.tfstate.name
+  25 │   location                 = azurerm_resource_group.tfstate.location
+  26 │   account_tier             = "Standard"
+  27 │   account_replication_type = "LRS"
+  28 │ 
+  29 │   allow_nested_items_to_be_public = true
+  30 └ }
+────────────────────────────────────────
+
+
+AZU-0058 (LOW): Storage account does not use geo-redundant replication.
+════════════════════════════════════════
+Geo-redundant storage (GRS) replicates your data to a secondary region that is hundreds of miles away from the primary region.
+This provides an additional level of durability for your data in the event of a complete regional outage or a disaster.
+Options include GRS, RAGRS, GZRS, and RAGZRS for geo-redundancy.
+
+
+See https://avd.aquasec.com/misconfig/azu-0058
+────────────────────────────────────────
+ main.tf:27
+   via main.tf:22-30 (azurerm_storage_account.tfstate)
+────────────────────────────────────────
+  22   resource "azurerm_storage_account" "tfstate" {
+  23     name                     = "sttfstateweus01"
+  24     resource_group_name      = azurerm_resource_group.tfstate.name
+  25     location                 = azurerm_resource_group.tfstate.location
+  26     account_tier             = "Standard"
+  27 [   account_replication_type = "LRS"
+  28   
+  29     allow_nested_items_to_be_public = true
+  30   }
+────────────────────────────────────────
+
+
+AZU-0060 (MEDIUM): Storage account with blob containers should use customer-managed keys for encryption.
+════════════════════════════════════════
+Storage accounts should use customer-managed keys (CMK) for encryption to provide additional control over the encryption keys.
+Customer-managed keys allow you to create, rotate, disable, and revoke access controls.
+They also provide greater flexibility to audit the encryption keys that are used to protect your data.
+
+
+See https://avd.aquasec.com/misconfig/azu-0060
+────────────────────────────────────────
+ main.tf:22-30
+────────────────────────────────────────
+  22 ┌ resource "azurerm_storage_account" "tfstate" {
+  23 │   name                     = "sttfstateweus01"
+  24 │   resource_group_name      = azurerm_resource_group.tfstate.name
+  25 │   location                 = azurerm_resource_group.tfstate.location
+  26 │   account_tier             = "Standard"
+  27 │   account_replication_type = "LRS"
+  28 │ 
+  29 │   allow_nested_items_to_be_public = true
+  30 └ }
+────────────────────────────────────────
+
+
+AZU-0061 (MEDIUM): Storage account does not have infrastructure encryption enabled.
+════════════════════════════════════════
+Infrastructure encryption provides an additional layer of encryption at the infrastructure level.
+When infrastructure encryption is enabled, data in the storage account is encrypted twice -
+once at the service level and once at the infrastructure level with two different encryption algorithms.
+This provides double encryption for enhanced security.
+
+
+See https://avd.aquasec.com/misconfig/azu-0061
+────────────────────────────────────────
+ main.tf:22-30
+────────────────────────────────────────
+  22 ┌ resource "azurerm_storage_account" "tfstate" {
+  23 │   name                     = "sttfstateweus01"
+  24 │   resource_group_name      = azurerm_resource_group.tfstate.name
+  25 │   location                 = azurerm_resource_group.tfstate.location
+  26 │   account_tier             = "Standard"
+  27 │   account_replication_type = "LRS"
+  28 │ 
+  29 │   allow_nested_items_to_be_public = true
+  30 └ }
+────────────────────────────────────────
+
+

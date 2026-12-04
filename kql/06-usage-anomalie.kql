@@ -1,0 +1,14 @@
+// Mini-lab 7, krok 7: anomálie v denním objemu placených dat po tabulkách za 21 dní.
+// Tabulka Usage je v každém workspace a její ingest se neplatí. Quantity je v MB.
+// V novém workspace z Workshopu 2 bude výsledek prázdný: historie je krátká a tabulka AzureActivity se neplatí.
+// Totéž na připravených datech ukáže 10-anomalie-syntetika.kql, kolik dat teče zdarma ukáže 08-ingest-podle-tabulek.kql.
+Usage
+| where TimeGenerated >= startofday(ago(21d)) and IsBillable == true
+| extend GBq = Quantity / 1024    // make-series přijímá jen samotnou agregační funkci, převod na GB proto předem
+| make-series GB = sum(GBq) default = 0
+    on TimeGenerated from startofday(ago(21d)) to startofday(now()) step 1d
+    by DataType
+| extend (Anomalie, Skore, Ocekavano) = series_decompose_anomalies(GB, 1.5)
+| mv-expand TimeGenerated to typeof(datetime), GB to typeof(double), Anomalie to typeof(int)
+| where Anomalie != 0
+| project TimeGenerated, DataType, GB, Anomalie

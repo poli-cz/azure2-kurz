@@ -1,0 +1,52 @@
+{
+  "name": "acme-inherit-costcenter-from-rg",
+  "properties": {
+    "displayName": "AcmeSoft - zdědit tag CostCenter z resource group, pokud chybí",
+    "description": "Vlastní obdoba vestavěné politiky Inherit a tag from the resource group if missing (ea3f2387-9b95-492a-a190-fcdc54f7b070). Doplní tag ze skupiny jen na zdroje, které ho nemají.",
+    "policyType": "Custom",
+    "mode": "Indexed",
+    "metadata": {
+      "category": "Tags",
+      "version": "1.0.0"
+    },
+    "parameters": {
+      "tagName": {
+        "type": "String",
+        "defaultValue": "CostCenter",
+        "metadata": {
+          "displayName": "Název tagu",
+          "description": "Tag, který se zdědí z resource group."
+        }
+      }
+    },
+    "policyRule": {
+      "if": {
+        "allOf": [
+          {
+            "field": "[concat('tags[', parameters('tagName'), ']')]",
+            "exists": "false"
+          },
+          {
+            "value": "[resourceGroup().tags[parameters('tagName')]]",
+            "notEquals": ""
+          }
+        ]
+      },
+      "then": {
+        "effect": "modify",
+        "details": {
+          "roleDefinitionIds": [
+            "/providers/Microsoft.Authorization/roleDefinitions/4a9ae827-6dc8-4573-8ac7-8239d42aa03f"
+          ],
+          "operations": [
+            {
+              "operation": "add",
+              "field": "[concat('tags[', parameters('tagName'), ']')]",
+              "value": "[resourceGroup().tags[parameters('tagName')]]"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
