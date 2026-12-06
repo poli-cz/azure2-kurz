@@ -1,0 +1,65 @@
+{
+  "kind": "Scheduled",
+  "properties": {
+    "displayName": "AZ2 – NSG otevírá port správy z internetu",
+    "description": "Nové nebo změněné příchozí pravidlo NSG povoluje port 22 nebo 3389 ze zdroje Internet, * nebo 0.0.0.0/0.",
+    "severity": "Medium",
+    "enabled": true,
+    "query": "// AZ2 – NSG pravidlo otevírá port pro správu (22 nebo 3389) z internetu\n// Tabulka AzureActivity (konektor Azure Activity). Pravidlo Sentinelu: Scheduled, interval 5 min, lookback 30 min.\n// Filtr ingestion_time() bere jen nově přijaté záznamy, protože Activity log chodí se zpožděním 3 až 20 minut.\n// Okno 10 minut je delší než interval pravidla, takže se nic nevynechá. Opakovanou výstrahu spojí seskupení do jednoho incidentu.\n// Jedna změna zapíše víc záznamů (Start, Accept, Success). Obsah pravidla NSG nese jen některý z nich,\n// v poli requestbody (co uživatel poslal) nebo responseBody (co Azure uložil), proto se berou obě.\nlet porty_spravy = dynamic([\"22\", \"3389\", \"*\"]);\nlet zdroje_internet = dynamic([\"*\", \"internet\", \"any\", \"0.0.0.0/0\"]);\nAzureActivity\n| where ingestion_time() > ago(10m)\n| where OperationNameValue =~ \"MICROSOFT.NETWORK/NETWORKSECURITYGROUPS/SECURITYRULES/WRITE\"\n| where ActivityStatusValue !in~ (\"Failure\", \"Failed\")\n| extend Vlastnosti = parse_json(Properties)\n| extend Telo = coalesce(tostring(Vlastnosti.responseBody), tostring(Vlastnosti.requestbody))\n| extend Pravidlo = parse_json(Telo).properties\n| where tostring(Pravidlo.direction) =~ \"Inbound\" and tostring(Pravidlo.access) =~ \"Allow\"\n// jedno pole (destinationPortRange) nebo seznam (destinationPortRanges), totéž u zdrojových adres\n| extend Porty = iff(isnotempty(tostring(Pravidlo.destinationPortRange)), pack_array(tostring(Pravidlo.destinationPortRange)), Pravidlo.destinationPortRanges)\n| extend Zdroje = iff(isnotempty(tostring(Pravidlo.sourceAddressPrefix)), pack_array(tostring(Pravidlo.sourceAddressPrefix)), Pravidlo.sourceAddressPrefixes)\n| mv-expand Port = Porty to typeof(string)\n| where Port in (porty_spravy)\n| mv-expand Zdroj = Zdroje to typeof(string)\n| where tolower(Zdroj) in (zdroje_internet)\n| summarize TimeGenerated = max(TimeGenerated), Porty = make_set(Port), Zdroje = make_set(Zdroj)\n    by Caller, CallerIpAddress, NsgRule = tolower(_ResourceId), SubscriptionId\n",
+    "queryFrequency": "PT5M",
+    "queryPeriod": "PT30M",
+    "triggerOperator": "GreaterThan",
+    "triggerThreshold": 0,
+    "suppressionEnabled": false,
+    "suppressionDuration": "PT1H",
+    "tactics": [
+      "InitialAccess",
+      "DefenseEvasion"
+    ],
+    "techniques": [
+      "T1133",
+      "T1562"
+    ],
+    "entityMappings": [
+      {
+        "entityType": "Account",
+        "fieldMappings": [
+          {
+            "identifier": "FullName",
+            "columnName": "Caller"
+          }
+        ]
+      },
+      {
+        "entityType": "IP",
+        "fieldMappings": [
+          {
+            "identifier": "Address",
+            "columnName": "CallerIpAddress"
+          }
+        ]
+      },
+      {
+        "entityType": "AzureResource",
+        "fieldMappings": [
+          {
+            "identifier": "ResourceId",
+            "columnName": "NsgRule"
+          }
+        ]
+      }
+    ],
+    "eventGroupingSettings": {
+      "aggregationKind": "SingleAlert"
+    },
+    "incidentConfiguration": {
+      "createIncident": true,
+      "groupingConfiguration": {
+        "enabled": true,
+        "reopenClosedIncident": false,
+        "lookbackDuration": "PT1H",
+        "matchingMethod": "AllEntities"
+      }
+    }
+  }
+}

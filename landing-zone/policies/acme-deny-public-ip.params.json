@@ -1,0 +1,14 @@
+{
+  "effect": {
+    "type": "String",
+    "defaultValue": "Deny",
+    "allowedValues": [
+      "Audit",
+      "Deny",
+      "Disabled"
+    ],
+    "metadata": {
+      "displayName": "Efekt"
+    }
+  }
+}

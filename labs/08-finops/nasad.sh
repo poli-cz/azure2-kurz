@@ -1,63 +1,59 @@
 #!/usr/bin/env bash
-# Mini-lab 8, hotové řešení jedním během: resource group s tagy, dědění tagu, action group s budgetem, export nákladů
-# a storage account bez tagů. Hodí se, když vám dojde čas, nebo lektorovi na zkoušku. Trvá asi 8 minut, z toho
-# 5 minut čeká na politiku. Lze pustit opakovaně. Když budget nebo export na novém předplatném ještě nejde založit,
-# skript vypíše proč a pokračuje.
+# Mini-lab 8, hotové řešení jedním během, stejnými příkazy az jako kroky 1–4 zadání: resource group s tagy, dědění
+# tagu (Azure Policy), action group, budget se třemi prahy (az rest, protože az consumption budget neumí práh
+# Forecasted) a storage account bez tagů. Hodí se, když vám dojde čas, nebo lektorovi na zkoušku. Trvá asi 7 minut,
+# z toho 5 minut čeká na politiku. Lze pustit opakovaně. Když budget na novém předplatném ještě nejde založit, skript
+# vypíše proč a pokračuje bez něj. Export nákladů (Pro zájemce) zakládá Terraform ve finops/terraform, ne tento skript.
 #   LAB_EMAIL=vas.email@example.com bash labs/08-finops/nasad.sh s01
 . "$(dirname "$0")/../lib/lab.sh"
 lab_start "Mini-lab 8, hotové řešení" "$@"
 
-RG="rg-finops-$SUF"; ST="stfinops$SUF"; NEJDE=""
-KOREN="$(cd "$(dirname "$0")/../.." && pwd)"
-ARM="https://management.azure.com/subscriptions/$SUB_ID/resourceGroups/$RG/providers"
+RG="rg-finops-$SUF"; LOC=westeurope; ST="stfinops$SUF"; NEJDE=""
 if [ -z "${LAB_EMAIL:-}" ]; then echo "Chybí e-mail: LAB_EMAIL=vas.email@example.com bash $0 $SUF" >&2; exit 2; fi
+MAIL="$LAB_EMAIL"
 
-existuje() { [ -n "$(az rest --method get --url "$ARM/$1" --query name -o tsv 2>/dev/null)" ]; }
-
-# nasad název šablona parametry…   nasadí Bicep do resource group, při chybě vypíše důvod a vrátí 1
-nasad() {
-  local nazev="$1" sablona="$2" vystup; shift 2
-  if vystup=$(az deployment group create -g "$RG" -n "$nazev-$SUF" -f "$KOREN/finops/$sablona" -p suffix="$SUF" "$@" -o none 2>&1); then return 0; fi
-  printf '%s\n' "$vystup" | grep -v '^WARNING' | cut -c1-600 | head -5 | sed 's/^/       /'
-  return 1
-}
-
-echo "1/5 resource group $RG s povinnými tagy"
-az group create -n "$RG" -l westeurope -o none \
+echo "1/4 resource group $RG s povinnými tagy"
+az group create -n "$RG" -l "$LOC" -o none \
   --tags CostCenter=CC-ESHOP Owner=eshop@acmesoft.example Environment=dev Application=eshop DataClass=internal || exit 1
+RGID=$(az group show -n "$RG" --query id -o tsv)
 
-echo "2/5 dědění tagu Application"
-nasad lab08-tag policy/assign-inherit-tag.bicep || exit 1
+echo "2/4 dědění tagu Application (Inherit a tag from the resource group if missing)"
+if az policy assignment show -n "inherit-app-$SUF" --scope "$RGID" -o none 2>/dev/null; then
+  info "přiřazení inherit-app-$SUF už existuje"
+else
+  az policy assignment create --name "inherit-app-$SUF" --scope "$RGID" \
+    --policy ea3f2387-9b95-492a-a190-fcdc54f7b070 \
+    --params '{"tagName":{"value":"Application"}}' \
+    --mi-system-assigned --location "$LOC" --role Contributor --identity-scope "$RGID" -o none || exit 1
+fi
 
-echo "3/5 action group a budget"
-if existuje "Microsoft.Consumption/budgets/budget-finops-$SUF?api-version=2024-08-01"; then
-  info "budget-finops-$SUF už existuje"
-elif ! nasad lab08-budget budget/main.bicep email="$LAB_EMAIL" amount=10; then
+echo "3/4 action group a budget se třemi prahy"
+AG=$(az monitor action-group create -g "$RG" -n "ag-finops-$SUF" --short-name "finops$SUF" \
+  --action email vlastnik "$MAIL" --query id -o tsv) || exit 1
+BODY=$(mktemp)
+cat > "$BODY" <<JSON
+{"properties":{"category":"Cost","amount":10,"timeGrain":"Monthly",
+ "timePeriod":{"startDate":"$(date +%Y-%m-01)T00:00:00Z"},
+ "notifications":{
+  "actual50":{"enabled":true,"operator":"GreaterThanOrEqualTo","threshold":50,"thresholdType":"Actual","contactEmails":["$MAIL"]},
+  "actual100":{"enabled":true,"operator":"GreaterThanOrEqualTo","threshold":100,"thresholdType":"Actual","contactEmails":["$MAIL"],"contactGroups":["$AG"]},
+  "forecast100":{"enabled":true,"operator":"GreaterThanOrEqualTo","threshold":100,"thresholdType":"Forecasted","contactEmails":["$MAIL"]}}}}
+JSON
+if ! VYSTUP=$(az rest --method put --body "@$BODY" -o none \
+  --url "https://management.azure.com$RGID/providers/Microsoft.Consumption/budgets/budget-finops-$SUF?api-version=2024-08-01" 2>&1); then
   NEJDE="budget"
-  info "Budget se nepodařilo založit. Nejčastější důvod je předplatné mladší 48 hodin, pokračuji jen s action group."
-  nasad lab08-ag budget/main.bicep email="$LAB_EMAIL" createBudget=false || exit 1
+  printf '%s\n' "$VYSTUP" | head -3 | cut -c1-300 | sed 's/^/       /'
+  info "Budget se nepodařilo založit. Nejčastější důvod je předplatné mladší 48 hodin, pokračuji bez něj."
 fi
+rm -f "$BODY"
 
-echo "4/5 denní export nákladů (Pro zájemce)"
-if existuje "Microsoft.CostManagement/exports/focus-daily-$SUF?api-version=2025-03-01"; then STAV="hotovo"
-else STAV=$(az provider show -n Microsoft.CostManagementExports --query registrationState -o tsv 2>/dev/null); fi
-if [ "$STAV" = "hotovo" ]; then info "focus-daily-$SUF už existuje"
-elif [ "$STAV" != "Registered" ]; then
-  NEJDE="$NEJDE export"
-  info "Provider Microsoft.CostManagementExports není registrovaný (stav: ${STAV:-neznámý}), export vynechávám."
-  info "Registrace: az provider register -n Microsoft.CostManagementExports, potom pusťte skript znovu."
-elif ! nasad lab08-export export/export.bicep; then
-  NEJDE="$NEJDE export"
-  info "Export se nepodařilo založit, předplatné může být mladší 48 hodin nebo smlouva nepodporuje formát FOCUS."
-fi
-
-echo "5/5 storage account bez tagů"
+echo "4/4 storage account bez tagů"
 if [ -n "$(az storage account list -g "$RG" --query "[?name=='$ST'].name" -o tsv 2>/dev/null)" ]; then
   info "$ST už existuje"
 else
   info "čekám 5 minut, než přiřazení politiky začne platit"
   sleep "${LAB_CEKAT:-300}"
-  az storage account create -n "$ST" -g "$RG" -l westeurope --sku Standard_LRS -o none || exit 1
+  az storage account create -n "$ST" -g "$RG" -l "$LOC" --sku Standard_LRS -o none || exit 1
 fi
 
 case "$NEJDE" in

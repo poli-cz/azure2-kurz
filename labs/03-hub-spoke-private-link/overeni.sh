@@ -29,7 +29,7 @@ over_rovno "spoky ERP a e-shop spolu nemají přímý peering" \
 for v in "$ERP" "$ESHOP"; do
   over_rovno "subnet snet-app v $v je privátní" \
     "$(az network vnet subnet show -g "$RG" --vnet-name "$v" -n snet-app --query defaultOutboundAccess -o tsv 2>/dev/null)" \
-    false "v nastavení subnetu zapněte Enable private subnet"
+    false "v nastavení subnetu nastavte Default outbound access na Disabled (az: --default-outbound-access false)"
 done
 
 # 2. storage account, Private Endpoint a DNS

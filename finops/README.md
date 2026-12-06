@@ -6,12 +6,12 @@ Kód ke kapitole **FinOps** a k **Mini-labu 8** (zadání v [`labs/08-finops.md`
 
 | Soubor | Co dělá |
 |---|---|
-| `budget/main.bicep`, `budget/main.bicepparam` | action group `ag-finops-sXX` s e-mailem a měsíční budget `budget-finops-sXX` na resource group (Actual 50 %, Actual 100 % s action group, Forecasted 100 %) |
+| `terraform/main.tf` | Terraform (azurerm `~> 5.0`): přiřazení vestavěné politiky **Inherit a tag from the resource group if missing** se system-assigned identitou a rolí Contributor, action group `ag-finops-sXX` s e-mailem a měsíční budget `budget-finops-sXX` na resource group (Actual 50 %, Actual 100 % s action group, Forecasted 100 %) |
+| `terraform/export.tf` | volitelně (`create_export = true`) storage account a denní export nákladů resource group ve formátu FOCUS (Parquet) |
+| `terraform/variables.tf`, `versions.tf`, `providers.tf`, `outputs.tf` | proměnné (`suffix`, `email`, `amount`, `create_budget`, `create_export`), verze a provider; stav je lokální |
 | `budget/simulace.py`, `budget/ukazka-denni-naklady.csv` | náhrada budgetu pro nové předplatné: nad **smyšlenými** denními náklady vypíše, kdy který práh pošle upozornění |
-| `policy/assign-inherit-tag.bicep` | přiřazení vestavěné politiky **Inherit a tag from the resource group if missing** na resource group, se system-assigned identitou a rolí Contributor |
 | `policy/inherit-costcenter-rg.json` | vlastní obdoba téže politiky (Modify, role Tag Contributor) pro Policy as Code |
 | `policy/require-costcenter-rg.json` | zákaz resource group bez tagu `CostCenter` (Deny, parametrizovatelný efekt) |
-| `export/export.bicep` | storage account a denní export nákladů ve formátu FOCUS (CSV nebo Parquet) |
 | `export/showback.py` | showback z exportu FOCUS: náklady podle `CostCenter`, rozpočítání platformy, podíl nákladů s tagem, Effective Savings Rate |
 | `export/sample-focus.csv` | **smyšlená** ukázková data ve formátu FOCUS, aby šel skript vyzkoušet hned |
 | `export/dotazy.kql` | dotazy KQL pro FinOps hubs (Data Explorer nebo Fabric) |
@@ -25,13 +25,16 @@ cd ~/azure2-kurz/finops
 RG=rg-finops-s01
 az group create -n $RG -l westeurope --tags CostCenter=CC-ESHOP Owner=eshop@acmesoft.example \
   Environment=dev Application=eshop DataClass=internal
-# dědění tagu
-az deployment group create -g $RG -f policy/assign-inherit-tag.bicep -p suffix=s01
-# action group a budget
-az deployment group create -g $RG -f budget/main.bicep -p suffix=s01 email=vas.email@example.com amount=10
-# volitelně export (poskytovatel registrujte jednou za předplatné)
+# dědění tagu, action group a budget (Plan: 4 to add)
+cd terraform
+export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+terraform init
+terraform plan -var suffix=s01 -var email=vas.email@example.com -out=tfplan
+terraform apply tfplan
+# volitelně export (provider registrujte jednou za předplatné)
 az provider register --namespace Microsoft.CostManagementExports
-az deployment group create -g $RG -f export/export.bicep -p suffix=s01
+terraform apply -var suffix=s01 -var email=vas.email@example.com -var create_export=true
+cd ..
 # showback a kalkulačka
 python3 export/showback.py export/sample-focus.csv
 python3 budget/simulace.py
@@ -46,9 +49,10 @@ python3 kalkulacka/ri-vs-sp.py Standard_D4s_v5
 
 ## Poznámky
 
-- Budget začíná 1. dnem aktuálního měsíce (`utcNow('yyyy-MM-01')`) a sám se smaže po `endDate`.
+- Budget začíná 1. dnem aktuálního měsíce (`formatdate` nad `timestamp()`, další plány datum nemění díky `ignore_changes`)
+  a platí do `end_date`.
 - U nového předplatného může trvat až 48 hodin, než jde založit budget a export a než se objeví data. Do té doby nasaďte
-  šablonu s `-p createBudget=false` (vznikne jen action group) a pracujte s ukázkovými daty (`simulace.py`, `showback.py`).
+  Terraform s `-var create_budget=false` (vznikne politika a action group) a pracujte s ukázkovými daty (`simulace.py`, `showback.py`).
 - Export FOCUS a dědění tagů v Cost Management podporují jen některé typy smluv (EA, MCA); u jiných předplatných
   použijte export typu Cost and usage details (actual).
 - Ve sdíleném předplatném vše přiřazujte jen na svou resource group.
@@ -60,4 +64,5 @@ bash ~/azure2-kurz/labs/08-finops/uklid.sh s01              # vypíše, co by sm
 bash ~/azure2-kurz/labs/08-finops/uklid.sh s01 --provest    # opravdu smaže
 ```
 
-Skript maže jen `rg-finops-s01` a budget a export na ní. Budgetu lektora na předplatném se nedotkne.
+Skript maže jen `rg-finops-s01`, budget a export na ní a místní stav Terraformu. Budgetu lektora na předplatném se nedotkne.
+Terraform dokáže totéž příkazem `terraform destroy` se stejnými `-var`, resource group ale založil `az group create`, a proto zůstane.

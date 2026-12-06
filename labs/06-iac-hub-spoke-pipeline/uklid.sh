@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Lab 06: smaže síť z Bicep (prod), případnou síť z Terraformu (dev), identitu pro GitHub a účet se stavem.
+# Lab 06: smaže síť z Terraformu (prod, případně starší dev), identitu pro GitHub a účet se stavem.
+# Místní stav v hub-spoke/terraform smažte sami (rm -f terraform.tfstate* backend_override.tf), jinak by další plan hlásil změny.
 #   bash labs/06-iac-hub-spoke-pipeline/uklid.sh s01             jen vypíše, co by smazal
 #   bash labs/06-iac-hub-spoke-pipeline/uklid.sh s01 --provest   opravdu smaže
 # Repo na GitHubu skript nemění. Bez identity se do Azure nepřihlásí.

@@ -13,6 +13,7 @@ pasti, úklid a na konci oddíl **Řešení**) a kód v tematické složce.
 |---|---|---|---|---|
 | 1 | 9:00 | Úvod | [00 Příprava: přihlášení, MFA, Cloud Shell](labs/00-priprava.md) | – |
 | 1 | 9:30 | CAF a Landing Zones | [01 Návrh landing zone pro AcmeSoft](labs/01-navrh-landing-zone.md) (papírový) | – |
+| 1 | ve výkladu | Governance | [Mini-lab 2: šablona, přiřazení a náprava](labs/02-minilab2-sablona-prirazeni.md) | [`landing-zone/policies/`](landing-zone/policies/) |
 | 1 | 13:00 | Governance | [02 Workshop 1: Landing Zone a policy baseline](labs/02-workshop1-landing-zone.md) | [`landing-zone/`](landing-zone/) |
 | 1 | 15:15 | Pokročilý networking | [03 Hub-spoke a Private Link](labs/03-hub-spoke-private-link.md) | [`hub-spoke/cli/`](hub-spoke/cli/) |
 | 2 | 9:00 | Bezpečnost a compliance | [04 Defender for Cloud](labs/04-defender.md) | – |
@@ -31,9 +32,11 @@ a „No storage account required“. Pak:
 
 ```bash
 git clone https://github.com/poli-cz/azure2-kurz
-cd azure2-kurz
-az account set --subscription "AZURE-TRAIN-01"   # vaše číslo účastníka
+source ~/azure2-kurz/labs/promenne.sh s01        # vaše číslo účastníka, po každém otevření Cloud Shellu znovu
 ```
+
+`labs/promenne.sh` nastaví společné proměnné všech cvičení (přípona, předplatné, region, skupiny, povinné tagy),
+přepne `az` na vaše předplatné `AZURE-TRAIN-XX` a přejde do složky repa. Nic nezakládá.
 
 V Cloud Shellu jsou az CLI, Bicep, Terraform a git. Podrobně v [labs/00-priprava.md](labs/00-priprava.md).
 
@@ -77,6 +80,15 @@ z cvičení 05, úklid cvičení 05 proto pusťte až po cvičení 07.
 
 Když repo na GitHubu není dostupné, dostanete od lektora zip. V Cloud Shellu ho nahrajte přes **Manage files** → **Upload**
 a rozbalte příkazem `unzip azure2-kurz.zip`.
+
+## Kontrola kódu
+
+`tools/check.sh <složka>` ověří Bicep (build), Terraform (validate), JSON, YAML a pravidla conftest v Dockeru:
+
+```bash
+tools/check.sh landing-zone
+tools/check.sh            # celé repo
+```
 
 ## Licence a zdroje
 

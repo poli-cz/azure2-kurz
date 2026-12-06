@@ -57,8 +57,8 @@ Strom management groups pod Tenant Root Group s předplatnými a jednou větou, 
 
 ## Očekávaný výstup
 
-Na papíře máte strom o čtyřech úrovních (Tenant Root Group, `acmesoft`, čtyři skupiny pod ní a pod platformou a landing
-zones ještě jejich podskupiny), aspoň deset předplatných se zdůvodněním a tři firemní pravidla. Volitelný příkaz z
+Na papíře máte strom se třemi patry pod Tenant Root Group (`acmesoft`, čtyři skupiny pod ní a pod platformou a landing
+zones ještě jejich podskupiny; kořen ani předplatná se do hloubky stromu nepočítají), aspoň deset předplatných se zdůvodněním a tři firemní pravidla. Volitelný příkaz z
 kroku 8 vypíše `AZ2-s01` a v poli `obsah` vaše předplatné `AZURE-TRAIN-01`. Ve sdíleném předplatném je hodnota `null`.
 
 ## Hotovo, když
@@ -66,7 +66,7 @@ kroku 8 vypíše `AZ2-s01` a v poli `obsah` vaše předplatné `AZURE-TRAIN-01`.
 - platforma má samostatné skupiny a v každé jedno předplatné (identita, správa, konektivita, bezpečnost);
 - pod skupinou pro landing zones jsou skupiny Corp a Online, v nich produkční i vývojová předplatná;
 - existuje skupina Sandbox a skupina Decommissioned;
-- každé předplatné má právě jednoho rodiče;
+- každé předplatné má právě jednu přímou nadřazenou skupinu (zdědí přitom pravidla celé větve nad sebou až ke kořeni);
 - žádná skupina neodpovídá prostředí (prod, dev) ani regionu.
 
 Skript `overeni.sh` ani `uklid.sh` tento lab nemá, protože v Azure nic nevzniká. Návrh zkontrolujte podle seznamu

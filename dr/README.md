@@ -5,9 +5,9 @@ RTO a RPO regulovanému zákazníkovi. Zadání cvičení je v [`labs/09-chaos-d
 
 | Soubor | Co to je |
 |---|---|
-| [`chaos/main.bicep`](chaos/main.bicep) | levný cíl (VNet a NSG), povolení Chaos Studia na NSG, klasický experiment s výpadkem DNS a role jeho identity |
-| [`chaos/main.bicepparam`](chaos/main.bicepparam) | parametry (přípona účastníka, rozsah adres, délka poruchy) |
-| [`chaos/workspace.bicep`](chaos/workspace.bicep) | volitelná varianta s Chaos Studio Workspace nad stejným cílem |
+| [`chaos/main.tf`](chaos/main.tf) | Terraform: levný cíl (VNet a NSG), povolení Chaos Studia na NSG, klasický experiment s výpadkem DNS a role jeho identity |
+| [`chaos/variables.tf`](chaos/variables.tf), [`terraform.tfvars.example`](chaos/terraform.tfvars.example) | proměnné (přípona účastníka, rozsah adres, délka poruchy, volitelný workspace) |
+| [`chaos/workspace.tf`](chaos/workspace.tf) | volitelná varianta s Chaos Studio Workspace nad stejným cílem (azapi, preview API) |
 | [`runbook-dr.md`](runbook-dr.md) | šablona DR runbooku vyplněná pro e-shop a ERP AcmeSoft |
 | [`plan-testu-dr.md`](plan-testu-dr.md) | plán testů DR na rok: tabletop, chaos testy, obnova ze zálohy, testovací failover, plné cvičení |
 
@@ -24,7 +24,9 @@ Nebo ručně:
 cd ~/azure2-kurz/dr/chaos
 az provider register --namespace Microsoft.Chaos --wait
 az group create -n rg-chaos-s01 -l westeurope
-az deployment group create -g rg-chaos-s01 -f main.bicep -p main.bicepparam
+export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+terraform init
+terraform apply -var suffix=s01
 ```
 
 Nasazení vytvoří zdroje, poruchu ale nespustí. Experiment spustíte v portálu (**Chaos Studio** > **Experiments** >
@@ -37,7 +39,7 @@ Nasazení vytvoří zdroje, poruchu ale nespustí. Experiment spustíte v portá
 - experiment `exp-dns-s01` ve West Europe se systémovou identitou,
 - přiřazení role Network Contributor pro tuto identitu, jen na `nsg-app-s01`.
 
-Šablona `workspace.bicep` přidá workspace `chaos-dr-s01` v North Europe. Workspaces jdou vytvořit jen v několika
+Proměnná `create_workspace=true` (soubor `workspace.tf`) přidá workspace `chaos-dr-s01` v North Europe. Workspaces jdou vytvořit jen v několika
 regionech (prosinec 2026: East US 2, West US 2, West Central US, North Europe, Sweden Central, UK South, Japan East)
 a zasahují do zdrojů v libovolném regionu. Klasické experimenty naopak jdou založit ve West Europe, v North Europe ne.
 

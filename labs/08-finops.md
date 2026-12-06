@@ -47,88 +47,111 @@ AcmeSoft chce vidět náklady po týmech a dozvědět se o překročení rozpoč
 
 | Minuty | Co děláte |
 |---|---|
-| 0–3 | resource group s tagy a přiřazení politiky dědění tagu |
-| 3–8 | action group a budget (portál nebo Bicep) |
+| 0–3 | proměnné, resource group s tagy a přiřazení politiky dědění tagu |
+| 3–8 | action group a budget se třemi prahy |
 | 8–12 | storage account bez tagu a kontrola dědění |
-| 12–16 | Cost analysis podle tagu a Advisor Cost |
-| 16–20 | kalkulačka rezervace a Savings Plan v Cloud Shellu |
+| 12–16 | náklady podle tagu a doporučení Advisor Cost |
+| 16–20 | kalkulačka rezervace a Savings Plan |
 
 ## Kroky
 
-### 1. Resource group s tagy (Cloud Shell)
+Vše se zadává v Cloud Shellu (Bash). Portál slouží jen ke kontrole výsledku, řádky „V portálu uvidíte“.
+
+### 0. Proměnné
 
 ```bash
-S=s01                    # vaše přípona
-RG=rg-finops-$S
-az group create -n $RG -l westeurope --tags CostCenter=CC-ESHOP \
+source ~/azure2-kurz/labs/promenne.sh s01   # SUF, LOC a přepnutí na vaše předplatné
+RG=rg-finops-$SUF
+MAIL=vas.email@example.com       # adresa, kterou během kurzu čtete
+```
+
+Když Cloud Shell mezitím vyprší, zadejte tyto tři řádky znovu.
+
+### 1. Resource group s tagy
+
+```bash
+az group create -n $RG -l $LOC --tags CostCenter=CC-ESHOP \
   Owner=eshop@acmesoft.example Environment=dev Application=eshop DataClass=internal
+RGID=$(az group show -n $RG --query id -o tsv)
 ```
 
-Výstup končí `"provisioningState": "Succeeded"`. Když Cloud Shell mezitím vyprší, první dva řádky zadejte znovu.
+Výstup končí `"provisioningState": "Succeeded"`.
 
-### 2. Dědění tagu z resource group (portál)
-
-1. Otevřete **Policy**, v menu **Authoring, Assignments**, nahoře **Assign policy**.
-2. **Scope**: vaše předplatné a resource group `rg-finops-s01`.
-3. **Policy definition**: vyhledejte **Inherit a tag from the resource group if missing**.
-4. **Assignment name**: `inherit-app-s01`.
-5. Záložka **Parameters**: zrušte zaškrtnutí *Only show parameters that need input or review*, **Tag Name** = `Application`.
-6. Záložka **Remediation**: zaškrtněte **Create a Managed Identity**, typ **System assigned managed identity**,
-   region **West Europe**. Portál identitě přidělí potřebnou roli.
-7. **Review + create**, **Create**.
-
-Alternativa v Cloud Shellu:
+### 2. Dědění tagu z resource group
 
 ```bash
-az deployment group create -g $RG -f ~/azure2-kurz/finops/policy/assign-inherit-tag.bicep -p suffix=$S
+az policy assignment create --name inherit-app-$SUF --scope $RGID \
+  --policy ea3f2387-9b95-492a-a190-fcdc54f7b070 \
+  --params '{"tagName":{"value":"Application"}}' \
+  --mi-system-assigned --location $LOC --role Contributor --identity-scope $RGID
 ```
 
-Politika s efektem Modify potřebuje vlastní identitu, protože tag na zdroj zapisuje ona a vaše oprávnění k tomu nepoužije.
+1. `ea3f2387-…` je vestavěná politika **Inherit a tag from the resource group if missing** (efekt Modify).
+2. `--params` určuje, který tag se dědí, tady `Application`.
+3. `--mi-system-assigned` založí přiřazení vlastní identitu. Tag na zdroj zapisuje ona, vaše oprávnění politika nepoužije.
+4. `--role Contributor --identity-scope` dá identitě roli na vaši resource group, jinak by tag zapsat nesměla.
+
+V portálu uvidíte **Policy › Assignments** přiřazení `inherit-app-s01` a v **rg-finops-s01 › Access control (IAM) ›
+Role assignments** roli Contributor pro jeho identitu.
 
 ### 3. Action group a budget
 
-V portálu:
-
-1. **Monitor**, **Alerts**, nahoře **Action groups**, **Create**. Resource group `rg-finops-s01`, Region **Global**,
-   Action group name `ag-finops-s01`, Display name `finops-s01`. Záložka **Notifications**: typ
-   **Email/SMS message/Push/Voice**, název `vlastnik`, zaškrtněte **Email** a zadejte svou adresu. **Review + create**.
-2. Otevřete resource group `rg-finops-s01`, v menu **Cost Management, Budgets**, **Add**.
-3. **Name** `budget-finops-s01`, **Reset period** Monthly, **Amount** `10` (v měně, ve které je předplatné účtované).
-   **Next**.
-4. **Alert conditions**: Actual 50 %, Actual 100 % s action group `ag-finops-s01`, Forecasted 100 %.
-   **Alert recipients (email)**: vaše adresa. **Create**.
-
-Když portál místo formuláře ohlásí, že Cost Management ještě není dostupný, je předplatné příliš nové. Action group
-nechte a místo budgetu udělejte [náhradní postup](#náhradní-postup-bez-budgetu-a-bez-dat).
-
-Alternativa v Cloud Shellu:
-
 ```bash
-cd ~/azure2-kurz/finops
-az deployment group create -g $RG -f budget/main.bicep -p suffix=$S email=vas.email@example.com amount=10
+AG=$(az monitor action-group create -g $RG -n ag-finops-$SUF --short-name finops$SUF \
+  --action email vlastnik $MAIL --query id -o tsv)
+cat > budget.json <<EOF
+{"properties":{"category":"Cost","amount":10,"timeGrain":"Monthly",
+ "timePeriod":{"startDate":"$(date +%Y-%m-01)T00:00:00Z"},
+ "notifications":{
+  "actual50":{"enabled":true,"operator":"GreaterThanOrEqualTo","threshold":50,"thresholdType":"Actual","contactEmails":["$MAIL"]},
+  "actual100":{"enabled":true,"operator":"GreaterThanOrEqualTo","threshold":100,"thresholdType":"Actual","contactEmails":["$MAIL"],"contactGroups":["$AG"]},
+  "forecast100":{"enabled":true,"operator":"GreaterThanOrEqualTo","threshold":100,"thresholdType":"Forecasted","contactEmails":["$MAIL"]}}}}
+EOF
+az rest --method put --body @budget.json \
+  --url "https://management.azure.com$RGID/providers/Microsoft.Consumption/budgets/budget-finops-$SUF?api-version=2024-08-01"
 ```
+
+1. Action group `ag-finops-s01` posílá e-mail na vaši adresu, `--query id` uloží její ID do `AG`.
+2. Budget 10 v měně, ve které je předplatné účtované, měsíční, začíná 1. dnem tohoto měsíce.
+3. Tři prahy: Actual 50 %, Actual 100 % s action group a **Forecasted** 100 % podle prognózy.
+4. Příkaz `az consumption budget create-with-rg` práh Forecasted neumí, proto budget zakládá `az rest` přímo přes
+   API `Microsoft.Consumption/budgets` (verze 2024-08-01, popsaná na Microsoft Learn v Budgets – Create Or Update).
+
+V portálu uvidíte **rg-finops-s01 › Cost Management › Budgets** budget `budget-finops-s01` se třemi podmínkami a
+v **Monitor › Alerts › Action groups** skupinu `ag-finops-s01`.
+
+Když `az rest` vrátí chybu, že Cost Management ještě není dostupný, je předplatné příliš nové. Action group nechte a
+místo budgetu udělejte [náhradní postup](#náhradní-postup-bez-budgetu-a-bez-dat).
 
 ### 4. Zdroj bez tagu
 
 Počkejte asi pět minut od přiřazení politiky (nové přiřazení nezačne platit hned), pak:
 
 ```bash
-az storage account create -n stfinops$S -g $RG -l westeurope --sku Standard_LRS
-az storage account show -n stfinops$S -g $RG --query tags
+az storage account create -n stfinops$SUF -g $RG -l $LOC --sku Standard_LRS
+az storage account show -n stfinops$SUF -g $RG --query tags
 ```
 
 Očekávaný výstup obsahuje `"Application": "eshop"`, ačkoli jste žádný tag nezadali. Když platí iniciativa z Workshopu 1,
-uvidíte navíc `"CostCenter": "CC-ESHOP"`. Název storage accountu musí být
-jedinečný v celém Azure; při chybě `StorageAccountAlreadyTaken` přidejte na konec pár písmen.
+uvidíte navíc `"CostCenter": "CC-ESHOP"`. Název storage accountu musí být jedinečný v celém Azure; při chybě
+`StorageAccountAlreadyTaken` přidejte na konec pár písmen.
 
-### 5. Cost analysis a Advisor
+V portálu uvidíte **stfinopss01 › Tags** s tagem `Application`, který jste nezadali.
 
-1. **Cost Management**, **Cost analysis**, scope vaše předplatné. Otevřete upravitelný pohled **Accumulated costs**
-   a v **Group by** zvolte **Tag**, `Application`. Náklady z dneška tu ještě nebudou a prázdný graf je u nového
-   předplatného v pořádku. Dotaz na týmy si pak odpovězte z ukázkových dat v náhradním postupu.
-2. **Advisor**, v menu **Recommendations, Cost**. Projděte, jaká doporučení Advisor dává (u nového předplatného
-   může být seznam prázdný).
-3. Volitelně: **Cost Management**, **Cost alerts**, **Add**, Alert type **Anomaly** pro své předplatné.
+### 5. Náklady podle tagu a Advisor
+
+```bash
+az advisor recommendation list --category Cost -o table
+az consumption usage list --start-date $(date +%Y-%m-01) --end-date $(date +%F) \
+  --query "[?tags.Application=='eshop'].{zdroj:instanceName, cena:pretaxCost}" -o table
+```
+
+1. Doporučení Advisor v kategorii Cost. U nového předplatného bývá seznam prázdný.
+2. Spotřeba od začátku měsíce, jen zdroje s tagem `Application=eshop`. Data přicházejí se zpožděním 8–24 hodin,
+   prázdný výstup je u nového předplatného v pořádku. Na týmy se pak podívejte v ukázkových datech v náhradním postupu.
+
+V portálu uvidíte **Cost Management › Cost analysis**, pohled **Accumulated costs**, **Group by** Tag `Application`,
+a **Advisor › Recommendations › Cost**.
 
 ### 6. Kalkulačka
 
@@ -148,11 +171,10 @@ Zapište si, od kolika procent hodin běhu se vyplatí rezervace na 1 rok a pro�
 Použijte ho, když předplatné vzniklo před méně než 48 hodinami nebo je Cost analysis prázdná. Obojí běží jen v Cloud
 Shellu nad smyšlenými daty z repa a do Azure nic neposílá.
 
-**Budget.** Action group založte jako v kroku 3, nebo šablonou bez budgetu:
+**Budget.** Action group založte prvním příkazem z kroku 3, budget vynechte:
 
 ```bash
 cd ~/azure2-kurz/finops
-az deployment group create -g $RG -f budget/main.bicep -p suffix=$S email=vas.email@example.com createBudget=false
 python3 budget/simulace.py
 ```
 
@@ -185,16 +207,24 @@ CC-MOBILE             1.20              1.52        2.72
 
 Najděte v `export/sample-focus.csv`, který zdroj je „bez tagu“ a komu podle resource group patří.
 
-**Budget doplňte později.** Až předplatné dosáhne 48 hodin, pusťte stejnou šablonu bez `createBudget=false`.
+**Budget doplňte později.** Až předplatné dosáhne 48 hodin, založte budget podle kroku 3.
 
 ## Export nákladů (Pro zájemce)
 
-Denní export ve formátu FOCUS založí šablona. Potřebuje provider `Microsoft.CostManagementExports`, předplatné starší
-48 hodin a smlouvu EA nebo MCA. První soubor se objeví až druhý den, na kurzu se proto pracuje s ukázkovým souborem.
+Příkaz `az costmanagement export create` formát FOCUS neumí, denní export ve formátu FOCUS (Parquet) proto zakládá
+Terraform ze souboru `finops/terraform/export.tf`. Potřebuje provider `Microsoft.CostManagementExports`, předplatné
+starší 48 hodin a smlouvu EA nebo MCA. První soubor se objeví až druhý den, na kurzu se proto pracuje s ukázkovým souborem.
 
 ```bash
-az deployment group create -g $RG -f ~/azure2-kurz/finops/export/export.bicep -p suffix=$S
+cd ~/azure2-kurz/finops/terraform
+export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+terraform init
+terraform apply -var suffix=$SUF -var email=$MAIL -var create_budget=false -var create_export=true
 ```
+
+Plan přidá tři zdroje: storage account `stfinopsexps01`, kontejner `cost-exports` a export `focus-daily-s01`. Celý
+`finops/terraform` popisuje i kroky 2 a 3 jako kód. Použijte ho na čistou skupinu, ne vedle příkazů az, jinak narazí
+na zdroje se stejným názvem.
 
 ## Hotovo, když
 
@@ -219,9 +249,13 @@ LAB_BEZ_BUDGETU=1 bash ~/azure2-kurz/labs/08-finops/overeni.sh s01     # když j
   náhradní postup.
 - **Cost analysis hlásí chybějící oprávnění.** U smlouvy MCA musí správce fakturace povolit zobrazení nákladů uživatelům
   s rolí v předplatném. Nastavení patří lektorovi, vy pokračujte ukázkovými daty.
-- **Tag se nedoplnil.** Storage account vznikl dřív, než přiřazení začalo platit. Spusťte v **Policy, Remediation**
-  úlohu nápravy pro `inherit-app-s01`, nebo účet smažte a vytvořte znovu.
-- **Budget v Bicep selže na datu.** Začátek budgetu musí být 1. den měsíce; šablona ho počítá sama.
+- **Tag se nedoplnil.** Storage account vznikl dřív, než přiřazení začalo platit. Spusťte nápravu
+  `az policy remediation create -n napr-$SUF -g $RG --policy-assignment inherit-app-$SUF`, nebo účet smažte a vytvořte znovu.
+- **Budget selže na datu.** Začátek budgetu musí být 1. den měsíce, proto `$(date +%Y-%m-01)`.
+- **`az rest` hlásí chybu v JSON.** Soubor `budget.json` vznikl v jiném okně, kde proměnné `MAIL` a `AG` byly prázdné.
+  Zadejte proměnné z kroku 0 a první příkaz kroku 3 znovu a soubor vytvořte znovu.
+- **Terraform u exportu: `already exists`.** Kroky 2 a 3 jste udělali příkazy az a Terraform je nezná. Pro export
+  nechte `-var create_budget=false`, politiku a action group pak Terraform hlásí jako nové: použijte čistou skupinu.
 - **E-mail nepřišel.** Upozornění odesílá `azure-noreply@microsoft.com`, podívejte se do spamu. Budget se vyhodnocuje
   jednou za 24 hodin, během cvičení žádný e-mail nečekejte.
 - **Kalkulačka hlásí 429.** Retail Prices API omezuje počet dotazů, když ho volá celá třída. Skript to zkusí znovu sám.
@@ -234,45 +268,25 @@ bash ~/azure2-kurz/labs/08-finops/uklid.sh s01              # vypíše, co by sm
 bash ~/azure2-kurz/labs/08-finops/uklid.sh s01 --provest    # opravdu smaže
 ```
 
-Skript smaže budget a export na `rg-finops-s01` a potom celou skupinu i s přiřazením politiky a action group. Budgetu
-lektora na předplatném se nedotkne.
+Skript smaže budget a export na `rg-finops-s01`, potom celou skupinu i s přiřazením politiky a action group a nakonec
+místní stav Terraformu ve `finops/terraform`. Budgetu lektora na předplatném se nedotkne.
 
 ## Řešení
 
-Celé řešení postaví jeden příkaz (asi 8 minut, lze ho pustit opakovaně). Co na novém předplatném nejde, vypíše a vynechá:
+Celé řešení postaví jeden příkaz (asi 7 minut, lze ho pustit opakovaně). Používá stejné příkazy az jako kroky 1–4 a
+co na novém předplatném nejde, vypíše a vynechá:
 
 ```bash
 LAB_EMAIL=vas.email@example.com bash ~/azure2-kurz/labs/08-finops/nasad.sh s01
 ```
 
-Totéž po krocích:
+Po krocích jsou to přesně bloky z kroků 0–6. Kontrola budgetu po jeho založení:
 
 ```bash
-RG=rg-finops-s01; S=s01
-az group create -n $RG -l westeurope --tags CostCenter=CC-ESHOP \
-  Owner=eshop@acmesoft.example Environment=dev Application=eshop DataClass=internal
-RGID=$(az group show -n $RG --query id -o tsv)
-
-# dědění tagu: vestavěná politika Inherit a tag from the resource group if missing
-az policy assignment create --name inherit-app-$S --scope $RGID \
-  --policy ea3f2387-9b95-492a-a190-fcdc54f7b070 \
-  --params '{"tagName":{"value":"Application"}}' \
-  --mi-system-assigned --location westeurope --role Contributor --identity-scope $RGID
-
-# action group a budget
-az deployment group create -g $RG -f ~/azure2-kurz/finops/budget/main.bicep \
-  -p suffix=$S email=vas.email@example.com amount=10
-
-# po pěti minutách zdroj bez tagu
-az storage account create -n stfinops$S -g $RG -l westeurope --sku Standard_LRS
-az storage account show -n stfinops$S -g $RG --query tags
-# {"Application": "eshop"}
-
-# kontrola budgetu
-az consumption budget list --resource-group $RG -o table
-
-# kalkulačka
-python3 ~/azure2-kurz/finops/kalkulacka/ri-vs-sp.py Standard_D4s_v5
+az rest --method get \
+  --url "https://management.azure.com$RGID/providers/Microsoft.Consumption/budgets/budget-finops-$SUF?api-version=2024-08-01" \
+  --query "properties.notifications.*.[thresholdType, threshold]" -o tsv
+# Actual 50, Actual 100, Forecasted 100
 ```
 
 Očekávaný výstup kalkulačky (ceny 27. 11. 2026, mohou se změnit): pay-as-you-go 167,90 USD, Savings Plan 1 rok

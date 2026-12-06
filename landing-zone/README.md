@@ -1,43 +1,45 @@
 # landing-zone – hierarchie management groups a policy baseline AcmeSoft
 
-Kód k **Workshopu 1** (zadání v [`labs/02-workshop1-landing-zone.md`](../labs/02-workshop1-landing-zone.md)).
-Pod vaší management group `AZ2-sXX` postaví zmenšenou hierarchii Azure Landing Zone a nasadí firemní pravidla
-AcmeSoft jako kód.
+Kód k **Workshopu 1** (zadání v [`labs/02-workshop1-landing-zone.md`](../labs/02-workshop1-landing-zone.md)). Workshop
+se staví příkazy az v Cloud Shellu; tahle složka drží JSON, ze kterého příkazy čtou, a stejná pravidla jako Terraform
+(provider `hashicorp/azurerm` 5.x) pro variantu Policy as Code.
 
 ## Co je ve složce
 
 | Soubor | Co dělá |
 |---|---|
-| `01-hierarchy.bicep` | krok 1: management groups `az2-sXX-platform`, `-landingzones` (`-corp`, `-online`), `-sandbox`, `-decommissioned` |
-| `modules/mg-hierarchy.bicep` | samotné management groups (vznikají v oboru tenantu přes `scope: tenant()`) |
-| `02-policies.bicep` | krok 2: vlastní definice, iniciativa **AcmeSoft baseline**, její přiřazení na `AZ2-sXX` s managed identity a role pro identitu |
-| `modules/corp-assignment.bicep` | přiřazení zákazu veřejných IP na `az2-sXX-corp` |
-| `main.bicepparam` | parametry pro `02-policies.bicep` (přípona, regiony, výchozí CostCenter, režim vynucení) |
 | `policies/acme-rg-costcenter-modify.json` | vlastní definice: tag `CostCenter` na resource group (Modify, role Tag Contributor) |
 | `policies/acme-deny-public-ip.json` | vlastní definice: zákaz `Microsoft.Network/publicIPAddresses` (Deny) |
-| `shared/rg-variant.bicep`, `shared/rg-assignment.bicep` | varianta pro sdílené předplatné: definice na předplatném, přiřazení na vaši resource group |
+| `az/baseline-definitions.json` | seznam pěti definic iniciativy **AcmeSoft baseline** pro `az policy set-definition create --definitions` |
+| `az/baseline-params.json` | parametry iniciativy (`allowedLocations`, `costCenterDefault`, `diagnosticResourceTypes`) pro `--params` |
+| `az/sdilene-definitions.json` | iniciativa pro sdílené předplatné (bez `allowedLocationsRg`, navíc zákaz veřejných IP) |
+| `hierarchie/` | varianta Terraform k části A2: 6 management groups pod `AZ2-sXX` |
+| `pravidla/` | varianta Terraform k části B: definice, iniciativa, přiřazení s managed identity, role, zákaz veřejných IP na Corp |
 
-Definice jsou v JSON, aby šly číst, verzovat a kontrolovat v pipeline (Policy as Code). Bicep je načítá funkcí
-`loadJsonContent()`, takže zdroj pravdy je jediný.
+V `az/*-definitions.json` stojí místo cesty k vlastním definicím zástupné `{DEFS}` a `{SFX}`; zadání je před
+použitím nahradí příkazem `sed` (cesta k `AZ2-sXX`, u sdíleného předplatného k předplatnému a přípona `-sXX`).
+
+Definice jsou v JSON, aby šly číst, verzovat a kontrolovat v pipeline (Policy as Code). Příkazy az z nich berou
+`policyRule` a `parameters` přes `jq`, Terraform funkcí `file()` a `jsondecode()` (proměnná `policies_dir`), zdroj
+pravdy je tedy jediný.
 
 ## Jak spustit (Cloud Shell, Bash)
 
+Kroky az jsou v zadání workshopu (části A a B). Varianta Policy as Code postaví totéž Terraformem:
+
 ```bash
-cd ~/azure2-kurz/landing-zone
-# 1) hierarchie
-az deployment mg create --management-group-id AZ2-s01 --location westeurope \
-  --name ws1-hierarchy-s01 --template-file 01-hierarchy.bicep --parameters suffix=s01
-# 2) přesun předplatného do Corp
-az account management-group subscription add --name az2-s01-corp --subscription "AZURE-TRAIN-01"
-# 3) pravidla (v main.bicepparam nejdřív nastavte suffix)
-az deployment mg create --management-group-id AZ2-s01 --location westeurope \
-  --name ws1-policies-s01 --template-file 02-policies.bicep --parameters main.bicepparam
+SUF=s01                                                        # vaše přípona
+export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv) # azurerm chce předplatné
+cd ~/azure2-kurz/landing-zone/pravidla && terraform init
+terraform plan -var suffix=$SUF -out ws1.tfplan && terraform apply ws1.tfplan
 ```
 
-Změny si před nasazením prohlédnete příkazem `what-if` místo `create`.
+`terraform plan` ukáže, co vznikne, a nic nemění. Apply provede přesně uložený plán. Objekty se stejným názvem, které už
+založily příkazy az, Terraform odmítne („already exists“); buď je smažte skriptem `uklid.sh`, nebo převezměte
+`terraform import`. Složka `hierarchie/` postaví skupiny stejně, `pravidla/` je jen čte (`data "azurerm_management_group"`).
 
-Pro bezpečné zavedení do existujícího prostředí nastavte `enforcementMode = 'DoNotEnforce'`, nechte proběhnout
-vyhodnocení, projděte Compliance a teprve pak přepněte na `Default`.
+Pro bezpečné zavedení do existujícího prostředí spusťte plán s `-var enforce=false` (přiřazení v režimu DoNotEnforce),
+nechte proběhnout vyhodnocení, projděte Compliance a teprve pak plán a apply bez této proměnné (Default).
 
 ## Co se vytvoří
 
@@ -47,6 +49,9 @@ vyhodnocení, projděte Compliance a teprve pak přepněte na `Default`.
   pro tuto identitu (Tag Contributor a Contributor na `AZ2-sXX`);
 - přiřazení `corp-deny-pip` na `az2-sXX-corp`.
 
+Předplatné v `az2-sXX-corp` dědí přiřazení celé cesty nad sebou: zákaz veřejných IP z `az2-sXX-corp`, baseline
+z `AZ2-sXX` i pojistku lektora z `AZ2`.
+
 ## Kolik to stojí
 
 Nic. Azure Policy je pro zdroje v Azure zdarma (azure.microsoft.com/pricing/details/azure-policy, ověřeno 11/2026),
@@ -54,8 +59,9 @@ management groups a přiřazení rolí také. Platí se jen zdroje, které při 
 
 ## Celé řešení jedním během
 
-`bash labs/02-workshop1-landing-zone/nasad.sh s01 --sub AZURE-TRAIN-01` z kořene repa nasadí hierarchii, pravidla i testovací
-objekty a počká, až pravidla začnou platit (asi 15 minut). Jde pustit opakovaně.
+`bash labs/02-workshop1-landing-zone/nasad.sh s01 --sub AZURE-TRAIN-01` z kořene repa projde stejné kroky az jako
+zadání, přesune předplatné, založí testovací objekty a počká, až pravidla začnou platit (asi 15 minut). Jde pustit
+opakovaně, co už existuje, přeskočí.
 
 ## Jak uklidit
 
@@ -66,8 +72,10 @@ bash labs/02-workshop1-landing-zone/uklid.sh s01 --provest    # vrátí předpla
 ```
 
 Skript drží pořadí, na kterém úklid stojí (předplatné, role managed identity, přiřazení, iniciativa, definice, skupiny od
-nejnižší úrovně), a zvládne i sdílenou variantu. Když přiřazení `acme-baseline` smažete ručně bez rolí jeho identity,
-další nasazení skončí chybou `RoleAssignmentUpdateNotPermitted`. Pomůže řádek `param pokus = '2'`
-v `main.bicepparam`.
+nejnižší úrovně), maže podle názvů (funguje pro objekty z az, z Terraformu i naklikané) a nakonec smaže místní stav
+Terraformu, pokud jste zkusili variantu Policy as Code.
+`terraform destroy` by předplatné z Corp nevrátil a skupinu s předplatným by Azure smazat odmítl.
 
-Nasazení `shared/rg-variant.bicep` potřebuje roli Owner s podmínkou na předplatném.
+## Kontrola kódu
+
+Lektor ověřuje kód skriptem `tools/check.sh landing-zone` (terraform fmt a validate v každé složce, kontrola JSON v Dockeru).

@@ -1,0 +1,13 @@
+{ "location": "westeurope", "identity": { "type": "SystemAssigned" },
+  "properties": {
+    "selectors": [ { "id": "nsg", "type": "List", "targets": [ { "type": "ChaosTarget", "id": "__TARGET__" } ] } ],
+    "steps": [ { "name": "Vypadek DNS", "branches": [ { "name": "NSG", "actions": [ {
+      "type": "continuous", "name": "urn:csci:microsoft:networkSecurityGroup:securityRule/1.0",
+      "selectorId": "nsg", "duration": "PT10M",
+      "parameters": [
+        { "key": "name", "value": "chaos_dns" }, { "key": "direction", "value": "Outbound" },
+        { "key": "action", "value": "Deny" }, { "key": "protocol", "value": "Any" },
+        { "key": "priority", "value": "100" },
+        { "key": "sourceAddresses", "value": "[\"*\"]" }, { "key": "sourcePortRanges", "value": "[\"*\"]" },
+        { "key": "destinationAddresses", "value": "[\"10.0.1.4\"]" },
+        { "key": "destinationPortRanges", "value": "[\"53\"]" } ] } ] } ] } ] } }

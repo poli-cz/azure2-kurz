@@ -1,0 +1,5 @@
+# Zkopírujte jako terraform.tfvars a změňte na svou příponu (student01 → s01) a svůj e-mail.
+# Ostatní proměnné mají použitelné výchozí hodnoty: resource group a workspace z Workshopu 2,
+# hlídaný účet se odvodí z přípony, okno údržby začne 35 minut po nasazení.
+suffix        = "s01"
+email_address = "vas.email@example.com"

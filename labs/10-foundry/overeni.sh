@@ -27,6 +27,10 @@ if [ -n "$ACC" ]; then
   over_aspon "máte na Foundry roli Foundry User" \
     "$(az role assignment list --assignee "$JA" --scope "$SCOPE" --include-inherited --query "length([?ends_with(roleDefinitionId, '53ca6127-db72-4b80-b1b0-d745d6d5456d')])" -o tsv 2>/dev/null)" 1 \
     "krok 4 zadání, role Owner předplatného na práci s agentem nestačí"
+  PMI=$(az cognitiveservices account project show -n "$ACC" -g "$RG" --project-name proj-asistent --query identity.principalId -o tsv 2>/dev/null)
+  over_aspon "identita projektu má na Foundry roli Foundry User" \
+    "$(az role assignment list --assignee "$PMI" --scope "$SCOPE" --query "length([?ends_with(roleDefinitionId, '53ca6127-db72-4b80-b1b0-d745d6d5456d')])" -o tsv 2>/dev/null)" 1 \
+    "krok 4 zadání, druhý příkaz az role assignment create (projekt založený v portálu ji má sám)"
   if [ -n "$EP" ]; then
     over_neprazdne "agent asistent-eshop-$SUF existuje" \
       "$(az rest --method get --resource https://ai.azure.com --url "$EP/agents?api-version=v1" --query "data[?name=='asistent-eshop-$SUF'].name | [0]" -o tsv 2>/dev/null)" \

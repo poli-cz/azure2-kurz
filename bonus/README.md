@@ -10,7 +10,7 @@ Před použitím si je ověřte znovu, ceny i stav služeb se mění.
 | Blok | Otázka, na kterou odpovídá | Slidy v decku |
 |---|---|---|
 | Hybrid a multicloud | Jak spravovat servery v Brně a zdroje v jiných cloudech stejně jako zdroje v Azure? | Azure Arc pro servery v Brně až Který hybridní nástroj zvolit |
-| Aplikační platforma | Kde mohou aplikace běžet a kdy opustit virtuální počítače? | Kde mohou aplikace běžet, AKS baseline ve spoke síti |
+| Aplikační platforma | Kde mohou aplikace běžet a kdy opustit virtuální počítače? | Kde mohou aplikace běžet |
 | Well-Architected | Jak pravidelně ověřit kvalitu architektury? | Kontrola návrhu a provozu e-shopu |
 
 Otázky kvízu jdou místy hlouběji než slidy, odpověď najdete v odkazech na konci stránky.

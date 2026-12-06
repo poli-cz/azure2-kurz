@@ -1,0 +1,74 @@
+{
+  "location": "westeurope",
+  "identity": {
+    "type": "SystemAssigned"
+  },
+  "tags": {
+    "hidden-SentinelTemplateName": "AZ2-incident-comment"
+  },
+  "properties": {
+    "state": "Enabled",
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        }
+      },
+      "triggers": {
+        "Microsoft_Sentinel_incident": {
+          "type": "ApiConnectionWebhook",
+          "inputs": {
+            "body": {
+              "callback_url": "@{listCallbackUrl()}"
+            },
+            "host": {
+              "connection": {
+                "name": "@parameters('$connections')['azuresentinel']['connectionId']"
+              }
+            },
+            "path": "/incident-creation"
+          }
+        }
+      },
+      "actions": {
+        "Add_comment_to_incident_(V3)": {
+          "runAfter": {},
+          "type": "ApiConnection",
+          "inputs": {
+            "body": {
+              "incidentArmId": "@triggerBody()?['object']?['id']",
+              "message": "<p>Playbook AZ2: incident @{triggerBody()?['object']?['properties']?['incidentNumber']} (@{triggerBody()?['object']?['properties']?['severity']}) převzat automaticky. Postup: ověřte autora změny (Caller), pravidlo NSG odstraňte nebo omezte na IP správy a výsledek zapište do komentáře.</p>"
+            },
+            "host": {
+              "connection": {
+                "name": "@parameters('$connections')['azuresentinel']['connectionId']"
+              }
+            },
+            "method": "post",
+            "path": "/Incidents/Comment"
+          }
+        }
+      },
+      "outputs": {}
+    },
+    "parameters": {
+      "$connections": {
+        "value": {
+          "azuresentinel": {
+            "connectionId": "/subscriptions/__SUB__/resourceGroups/rg-sentinel-__SUF__/providers/Microsoft.Web/connections/azuresentinel-logic-az2-incident-comment-__SUF__",
+            "connectionName": "azuresentinel-logic-az2-incident-comment-__SUF__",
+            "id": "/subscriptions/__SUB__/providers/Microsoft.Web/locations/westeurope/managedApis/azuresentinel",
+            "connectionProperties": {
+              "authentication": {
+                "type": "ManagedServiceIdentity"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

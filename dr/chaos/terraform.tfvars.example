@@ -1,0 +1,5 @@
+# Zkopírujte jako terraform.tfvars a nahraďte s01 svou příponou.
+suffix         = "s01"
+address_prefix = "10.50.0.0/24"
+duration       = "PT10M"
+# create_workspace = true   # volitelná část C, Chaos Studio Workspace v North Europe

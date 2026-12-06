@@ -1,0 +1,12 @@
+{
+  "location": "westeurope",
+  "kind": "V1",
+  "properties": {
+    "displayName": "azuresentinel-logic-az2-incident-comment-__SUF__",
+    "api": {
+      "id": "/subscriptions/__SUB__/providers/Microsoft.Web/locations/westeurope/managedApis/azuresentinel"
+    },
+    "customParameterValues": {},
+    "parameterValueType": "Alternative"
+  }
+}

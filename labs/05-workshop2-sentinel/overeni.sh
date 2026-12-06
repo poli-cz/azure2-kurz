@@ -7,15 +7,15 @@ lab_start "Workshop 2, Sentinel" "$@"
 
 echo "Krok 1: workspace a Sentinel"
 ws_cid=$(az monitor log-analytics workspace show -g "$RG" -n "$LAW" --query customerId -o tsv 2>/dev/null)
-over_neprazdne "workspace $LAW existuje" "$ws_cid" "krok 1 zadání, resource group $RG a region West Europe"
+over_neprazdne "workspace $LAW existuje" "$ws_cid" "krok 1 zadání, az monitor log-analytics workspace create v $RG, region West Europe"
 if [ -z "$ws_cid" ]; then info "bez workspace nemá smysl pokračovat"; lab_souhrn; exit 1; fi
 sentinel=$(az rest --method get --url "$SI/onboardingStates/default?$SI_API" --query name -o tsv 2>/dev/null)
-over_neprazdne "na workspace je zapnutý Microsoft Sentinel" "$sentinel" "Microsoft Sentinel › Create › vyberte $LAW › Add"
+over_neprazdne "na workspace je zapnutý Microsoft Sentinel" "$sentinel" "krok 1 zadání, az rest --method put na onboardingStates/default"
 
 echo "Krok 2: konektor Azure Activity"
 nastaveni=$(activity_nastaveni | tr '\n' ' ')
 over_neprazdne "Activity log předplatného teče do $LAW" "$nastaveni" \
-  "remediation task ještě neproběhl, rychlejší je příkaz az deployment sub create z kroku 2"
+  "krok 2 zadání, az monitor diagnostic-settings subscription create -n az2-activity-$SUF"
 # dotaz do workspace přes REST, rozšíření az monitor log-analytics query není potřeba
 dotaz() {
   az rest --method post --resource https://api.loganalytics.io --url "https://api.loganalytics.io/v1/workspaces/$ws_cid/query" \
@@ -29,24 +29,24 @@ over_aspon "dorazila testovací změna NSG" "$n" 1 "vytvořte pravidlo v $NSG (k
 echo "Krok 3: analytické pravidlo"
 zap=$(az rest --method get --url "$SI/alertRules?$SI_API" \
   --query "length(value[?kind=='Scheduled'] | [?properties.enabled && starts_with(properties.displayName, 'AZ2')])" -o tsv 2>/dev/null)
-over_aspon "je zapnuté pravidlo AZ2 typu Scheduled" "$zap" 1 "Analytics › Active rules, název začíná AZ2 a Status je Enabled"
+over_aspon "je zapnuté pravidlo AZ2 typu Scheduled" "$zap" 1 "krok 3 zadání, az rest --method put na alertRules/$RULE_ID s tělem sentinel/az/pravidlo-nsg.json"
 
 echo "Krok 4: playbook a jeho oprávnění"
 pb_id=$(az resource show -g "$RG" -n "$PB" --resource-type Microsoft.Logic/workflows --query identity.principalId -o tsv 2>/dev/null)
-over_neprazdne "playbook $PB má managed identity" "$pb_id" "Logic App › Settings › Identity › System assigned › On"
+over_neprazdne "playbook $PB má managed identity" "$pb_id" "krok 4 zadání, playbook z těla sentinel/az/playbook.json má identity SystemAssigned"
 role_rg() {  # role_rg <GUID role> [principalId]   počet přiřazení role, která platí na resource group
   az rest --method get --url "$RG_ID/providers/Microsoft.Authorization/roleAssignments?api-version=2022-04-01" \
     --query "length(value[?ends_with(properties.roleDefinitionId, '$1') && contains(properties.principalId, '${2:-}')])" -o tsv 2>/dev/null
 }
 n=0; if [ -n "$pb_id" ]; then n=$(role_rg "$ROLE_RESPONDER" "$pb_id"); fi
-over_aspon "identita playbooku má roli Microsoft Sentinel Responder" "$n" 1 "bez role skončí komentář chybou 403, krok 4.4 zadání"
+over_aspon "identita playbooku má roli Microsoft Sentinel Responder" "$n" 1 "bez role skončí komentář chybou 403, krok 4 zadání, az role assignment create … Microsoft Sentinel Responder"
 n=$(role_rg "$ROLE_AUTOMATION")
-over_aspon "Sentinel smí playbook spustit (Playbook permissions)" "$n" 1 "Sentinel › Settings › Settings › Playbook permissions › $RG"
+over_aspon "Sentinel smí playbook spustit (Playbook permissions)" "$n" 1 "krok 4 zadání, role Microsoft Sentinel Automation Contributor pro Azure Security Insights na $RG"
 
 echo "Krok 5: automation rule"
 n=$(az rest --method get --url "$SI/automationRules?$SI_API" \
   --query "length(value[?properties.triggeringLogic.isEnabled && properties.actions[?actionType=='RunPlaybook']])" -o tsv 2>/dev/null)
-over_aspon "zapnutá automation rule spouští playbook" "$n" 1 "Automation › Create › Automation rule, akce Run playbook"
+over_aspon "zapnutá automation rule spouští playbook" "$n" 1 "krok 5 zadání, az rest --method put na automationRules/$AUTO_ID"
 
 echo "Krok 6: incident a reakce"
 inc=$(az rest --method get --url "$SI/incidents?$SI_API" \

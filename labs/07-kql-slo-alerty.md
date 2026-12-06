@@ -5,7 +5,7 @@
 existence jsou tedy necelý cent (asi 20 haléřů). Dotazy nad tabulkami s plánem Analytics jsou v ceně příjmu dat, tabulka
 `AzureActivity` se neplatí a prvních 1 000 e-mailů měsíčně je za 0 USD (Azure Retail Prices API, West Europe, 11/2026).
 
-Kód k cvičení: dotazy ve složce [`kql/`](../kql/README.md), SLO dotazy a Bicep ve složce
+Kód k cvičení: dotazy ve složce [`kql/`](../kql/README.md), SLO dotazy a Terraform ve složce
 [`observability/`](../observability/README.md). Ve všech názvech nahraďte `s01` svou příponou.
 
 ## Cíl
@@ -48,89 +48,140 @@ alert processing rule začne platit až do 30 minut. Mezitím pracujete s KQL.
 | Minuty | Co děláte |
 |---|---|
 | 0–12 | Část A: action group, log search alert, processing rule a první test |
-| 12–20 | Část B: KQL v Logs (funkce na `datatable`, anomálie) |
+| 12–20 | Část B: KQL příkazem `az monitor log-analytics query` (funkce na `datatable`, anomálie) |
 | 20–27 | Část C: SLI, error budget a burn rate na syntetických datech |
 | 27–30 | Kontrola prvního testu |
 | později | Část D: druhý test v okně údržby (nejdřív 35 minut po kroku 3) |
 
 ## Kroky
 
+Všechny kroky jsou příkazy pro Cloud Shell (Bash). Portál otevřete jen na kontrolu, co příkaz udělal.
+
+### Proměnné a rozšíření
+
+```bash
+source ~/azure2-kurz/labs/promenne.sh s01   # SUF, UCET, TAGY a přechod do ~/azure2-kurz
+RG=rg-sentinel-$SUF                       # resource group workspace z Workshopu 2
+WS=law-sentinel-$SUF
+EMAIL=vas.email@example.com               # adresa, kterou během kurzu čtete
+WS_ID=$(az monitor log-analytics workspace show -g $RG -n $WS --query id -o tsv)
+WSID=$(az monitor log-analytics workspace show -g $RG -n $WS --query customerId -o tsv)
+RG_ID=$(az group show -n $RG --query id -o tsv)
+az extension add -n scheduled-query
+az extension add -n alertsmanagement
+az extension add -n log-analytics
+```
+
+Blok spusťte znovu po každém otevření Cloud Shellu. `WS_ID` je ID prostředku (pro alert), `WSID` je ID workspace
+pro dotazy, `TAGY` (z `promenne.sh`) jsou povinné tagy AcmeSoft. Ve sdíleném předplatném nastavte `RG` a `WS` na workspace
+kolegy. Rozšíření (log search alerty, processing rules, dotazy) az nainstaluje jednou za session
+Cloud Shellu, při opakování jen ohlásí, že už jsou nainstalovaná.
+
 ### Část A – alert a první test
 
-1. Portál > **Monitor > Alerts > Action groups > Create**.
-   - **Basics:** předplatné vaše, Resource group `rg-sentinel-s01`, Region **Global**,
-     Action group name `ag-ops-s01`, Display name `ops-s01`.
-   - **Notifications:** Notification type **Email/SMS message/Push/Voice**, Name `oncall`, zaškrtněte **Email**
-     a zadejte svou adresu. **Enable the common alert schema** nastavte na **Yes**.
-   - **Review + create > Create**. Na adresu přijde e-mail o přidání do action group.
-2. **Monitor > Alerts > Create > Alert rule**.
-   - **Scope:** vyberte workspace `law-sentinel-s01`.
-   - **Condition:** Signal name **Custom log search**. Do pole dotazu vložte
-     [`kql/07-alert-delete.kql`](../kql/07-alert-delete.kql), opravte `student01@` na svůj účet a zvolte
-     **Continue Editing Alert**. Measure **Table rows**, Aggregation granularity **30 minutes**. Alert logic: Operator
-     **Greater than**, Threshold value **0**, Frequency of evaluation **5 minutes**.
-   - **Actions:** Select action groups > `ag-ops-s01`.
-   - **Details:** Resource group `rg-sentinel-s01`, Severity **3 – Informational**, Alert rule name `alr-delete-s01`,
-     Region West Europe, Identity **None** (ponechte výchozí). V **Advanced options** zrušte zaškrtnutí
-     **Automatically resolve alerts**, aby alert vystřelil i při druhém testu.
-   - **Review + create > Create**.
+1. Action group s e-mailem a společným schématem zprávy:
+
+   ```bash
+   AG_ID=$(az monitor action-group create -g $RG -n ag-ops-$SUF --short-name ops-$SUF \
+     --action email oncall $EMAIL usecommonalertschema --query id -o tsv); echo $AG_ID
+   ```
+
+   `AG_ID` je ID action group, alert ho v kroku 2 potřebuje celé (samotný název odmítne chybou `LinkedInvalidPropertyId`).
+   Na adresu přijde e-mail o přidání do action group. V portálu uvidíte **Monitor > Alerts > Action groups** a `ag-ops-s01`.
+2. Log search alert nad dotazem [`kql/07-alert-delete.kql`](../kql/07-alert-delete.kql). Příkaz sám nahradí
+   `student01@` vaším účtem a vynechá komentáře:
+
+   ```bash
+   KQL=$(grep -v '^//' kql/07-alert-delete.kql | sed "s/student01@/${UCET%%@*}@/" | tr '\n' ' ')
+   az monitor scheduled-query create -g $RG -n alr-delete-$SUF --scopes "$WS_ID" \
+     --condition "count 'Q1' > 0" --condition-query Q1="$KQL" \
+     --window-size 30m --evaluation-frequency 5m \
+     --severity 3 --auto-mitigate false --action-groups "$AG_ID"
+   ```
+
+   `count 'Q1' > 0` znamená „aspoň jeden řádek“. `--auto-mitigate false` vypne automatické vyřešení, aby alert
+   vystřelil i při druhém testu. V portálu uvidíte **Monitor > Alerts > Alert rules** a `alr-delete-s01`.
 
    Proč 30 minut, když pravidlo běží každých 5? Activity log se zpožďuje až o 20 minut a užší okno by událost minulo.
    Řádek `ingestion_time() > ago(6m)` v dotazu zařídí, že stejnou událost pravidlo neohlásí při každém běhu znovu.
-3. **Monitor > Alerts > Alert processing rules > Create**.
-   - **Scope:** Select scope > resource group `rg-sentinel-s01`. V **Filters** přidejte **Alert rule name** **Equals**
-     `alr-delete-s01`, jinak ztlumíte i ostatní alerty v resource group.
-   - **Rule settings:** **Suppress notifications**.
-   - **Scheduling:** **At a specific time**, začátek za 35 minut od teď, konec za tři hodiny, časové pásmo
-     (UTC+01:00) Prague.
-   - **Details:** Resource group `rg-sentinel-s01`, Rule name `apr-udrzba-s01`, **Enable rule upon creation** zaškrtnuté.
-   - **Review + create > Create**. Pravidlo už neupravujte, každá změna znovu spustí až 30 minut čekání.
-4. První test v Cloud Shellu, založíte a smažete prázdnou resource group:
+3. Okno údržby od 35 minut do tří hodin od teď (čas v UTC), jen pro tento alert:
 
    ```bash
-   az group create -n rg-test-s01 -l westeurope -o table \
-     --tags CostCenter=CC-PLATFORM Owner=platform@acmesoft.example Environment=sandbox Application=internal DataClass=internal
-   az group delete -n rg-test-s01 --yes
+   OD=$(date -u -d '+35 min' '+%Y-%m-%d %H:%M:%S'); DO=$(date -u -d '+3 hours' '+%Y-%m-%d %H:%M:%S')
+   az monitor alert-processing-rule create -g $RG -n apr-udrzba-$SUF \
+     --scopes "$RG_ID" --rule-type RemoveAllActionGroups \
+     --filter-alert-rule-name Equals alr-delete-$SUF \
+     --schedule-start-datetime "$OD" --schedule-end-datetime "$DO" --schedule-time-zone UTC
+   ```
+
+   Bez filtru na název pravidla byste ztlumili i ostatní alerty v resource group. Pravidlo už neupravujte, každá změna
+   znovu spustí až 30 minut čekání. V portálu uvidíte **Monitor > Alerts > Alert processing rules** a `apr-udrzba-s01`.
+4. První test, založíte a smažete prázdnou resource group:
+
+   ```bash
+   az group create -n rg-test-$SUF -l westeurope -o table --tags $TAGY
+   az group delete -n rg-test-$SUF --yes
    ```
 
    Druhý příkaz skončí bez výstupu. Alert a e-mail čekejte za 5 až 25 minut, zatím pokračujte částí B.
 
 ### Část B – KQL
 
-5. Portál > **Log Analytics workspaces** > `law-sentinel-s01` > **Logs**. Zavřete okno s ukázkovými dotazy a vpravo
-   nahoře přepněte **Simple mode** na **KQL mode**. Vložte
-   [`kql/02-let-datatable-funkce.kql`](../kql/02-let-datatable-funkce.kql) a zvolte **Run**. Očekávaný výstup:
+5. Dotaz s `let` a `datatable` spustíte nad workspace:
+
+   ```bash
+   az monitor log-analytics query -w $WSID --analytics-query "$(cat kql/02-let-datatable-funkce.kql)" -o table
+   ```
+
+   Očekávaný výstup (az přidá sloupec `TableName`):
 
    | AppRoleName | Celkem | Spatne | SLI |
    |---|---|---|---|
    | eshop-api | 5 | 2 | 60 |
    | erp-api | 2 | 1 | 50 |
 
-   Změňte `prahMs` na `2000` a spusťte znovu. Co se stalo se SLI `eshop-api` a proč?
-6. Vložte [`kql/10-anomalie-syntetika.kql`](../kql/10-anomalie-syntetika.kql). Očekávaný výstup jsou dva řádky:
+   Další dotazy pouštějte zkratkou `q`, kterou si teď nadefinujete:
+
+   ```bash
+   q() { az monitor log-analytics query -w $WSID --analytics-query "$(cat "$1")" -o table; }
+   ```
+
+   Změňte práh na 2000 ms a spusťte znovu. Co se stalo se SLI `eshop-api` a proč?
+
+   ```bash
+   az monitor log-analytics query -w $WSID -o table \
+     --analytics-query "$(sed 's/prahMs = 1000/prahMs = 2000/' kql/02-let-datatable-funkce.kql)"
+   ```
+6. Spusťte `q kql/10-anomalie-syntetika.kql` ([dotaz](../kql/10-anomalie-syntetika.kql)). Očekávaný výstup jsou dva řádky:
    18. 11. s 20 GB (`Anomalie` 1) a 26. 11. se 4 GB (`Anomalie` -1). Proč je 4 GB ve čtvrtek anomálie a v sobotu ne?
-7. Na skutečných datech zkuste [`kql/08-ingest-podle-tabulek.kql`](../kql/08-ingest-podle-tabulek.kql). Uvidíte, které
+7. Na skutečných datech zkuste `q kql/08-ingest-podle-tabulek.kql` ([dotaz](../kql/08-ingest-podle-tabulek.kql)). Uvidíte, které
    tabulky do vašeho workspace tečou a za které se platí. Dotaz
    [`kql/06-usage-anomalie.kql`](../kql/06-usage-anomalie.kql) bude v novém workspace prázdný, použijte ho ve firmě.
 
 ### Část C – SLI, error budget a burn rate
 
-8. Otevřete **Monitor > Alerts** a zkontrolujte, jestli už první test z kroku 4 dorazil. Pokud ne, pokračujte.
-9. V **Logs** spusťte [`observability/slo-sli-errorbudget.kql`](../observability/slo-sli-errorbudget.kql). Data
-   generuje operátor `range`, 40 000 požadavků po minutě, 12 z nich neúspěšných. Očekávaný výstup:
+8. Zkontrolujte první test z kroku 4. V portálu uvidíte **Monitor > Alerts** s alertem `alr-delete-s01`, e-mail je ve
+   schránce. Pokud ještě nedorazil, pokračujte.
+9. Spusťte [`observability/slo-sli-errorbudget.kql`](../observability/slo-sli-errorbudget.kql):
+
+   ```bash
+   q observability/slo-sli-errorbudget.kql
+   ```
+
+   Data generuje operátor `range`, 40 000 požadavků po minutě, 12 z nich neúspěšných. Očekávaný výstup:
 
    | Celkem | Spatne | SLI | Povoleno | SpotrebaPct |
    |---|---|---|---|---|
    | 40000 | 12 | 99.97 | 20 | 60 |
 
-10. Spusťte [`observability/slo-burnrate-syntetika.kql`](../observability/slo-burnrate-syntetika.kql). Nejhorší hodina
-    má burn rate 133.3, další dvě 33.3. Spočítejte, za kolik hodin by nejhorší tempo spotřebovalo celý měsíční
+10. Spusťte `q observability/slo-burnrate-syntetika.kql` ([dotaz](../observability/slo-burnrate-syntetika.kql)). Nejhorší
+    hodina má burn rate 133.3, další dvě 33.3. Spočítejte, za kolik hodin by nejhorší tempo spotřebovalo celý měsíční
     rozpočet (720 / 133,3).
 
 ### Část D – druhý test v okně údržby
 
 11. Až začne okno údržby (35 minut po kroku 3, například na konci kapitoly FinOps), zopakujte příkazy z kroku 4.
-    Alert se za 5 až 25 minut v **Monitor > Alerts** objeví, e-mail nepřijde.
+    V portálu uvidíte za 5 až 25 minut v **Monitor > Alerts** nový alert, e-mail nepřijde.
 12. Celý lab ověříte skriptem, který jen čte:
 
     ```bash
@@ -140,24 +191,17 @@ alert processing rule začne platit až do 30 minut. Mezitím pracujete s KQL.
 
     U každého bodu vypíše `OK`, nebo `CHYBA` s radou. Před druhým testem hlásí poslední bod `CHYBA`, to je v pořádku.
 
-### Alternativa v Cloud Shellu
+### Hotové řešení jedním během
 
-Kroky 1 až 3 nasadí jeden příkaz (asi minuta). Okno údržby se nastaví samo na 35 minut po nasazení:
-
-```bash
-cd ~/azure2-kurz
-az deployment group create -g rg-sentinel-s01 -f observability/bicep/main.bicep \
-  -p suffix=s01 emailAddress=vas.email@example.com --query properties.provisioningState -o tsv
-```
-
-Výstup je `Succeeded`. Alert hlídá účet odvozený z přípony (`s01` → `student01@`). Pod jiným účtem přidejte
-`callerPrefix=<začátek vašeho přihlašovacího jména>`, zjistíte ho příkazem `az account show --query user.name -o tsv`.
-
-Celé cvičení včetně prvního testu pustí jedním během skript (účet si zjistí sám):
+Kroky 1 až 4 pustí stejnými příkazy skript (účet si zjistí sám):
 
 ```bash
 LAB_EMAIL=vas.email@example.com bash labs/07-kql-slo-alerty/nasad.sh s01
 ```
+
+Pro zájemce je stejné nastavení i jako kód v [`observability/terraform`](../observability/terraform/main.tf)
+(`terraform init` a `terraform apply -var suffix=s01 -var email_address=…`). Na cvičení ho nepouštějte vedle příkazů
+az, vznikly by stejné zdroje dvakrát.
 
 ## Hotovo, když
 
@@ -168,7 +212,7 @@ LAB_EMAIL=vas.email@example.com bash labs/07-kql-slo-alerty/nasad.sh s01
 
 ## Pasti
 
-- **Alert nepřišel ani po 25 minutách:** v Logs spusťte `AzureActivity | where TimeGenerated > ago(1h) | take 10`.
+- **Alert nepřišel ani po 25 minutách:** spusťte `az monitor log-analytics query -w $WSID --analytics-query "AzureActivity | where TimeGenerated > ago(1h) | take 10" -o table`.
   Prázdný výsledek znamená, že Activity log do workspace neteče (chybí diagnostic setting předplatného z Workshopu 2).
 - **Dotaz v alertu nic nenajde:** `Caller` u účtu je celé přihlašovací jméno (`student01@<váš tenant>.onmicrosoft.com`).
   Zkontrolujte prefix v dotazu. Při ručním zkoušení smažte řádek s `ingestion_time()`.
@@ -176,7 +220,7 @@ LAB_EMAIL=vas.email@example.com bash labs/07-kql-slo-alerty/nasad.sh s01
 - **E-mail přišel i v okně údržby:** processing rule ještě nezačala platit (až 30 minut po vytvoření nebo poslední
   změně), okno ještě nezačalo, nebo filtr na název pravidla neodpovídá. Alert patří workspace, rozsah pravidla proto
   musí obsahovat resource group workspace. Smazaná resource group na rozsah vliv nemá.
-- **Druhý test nevytvořil alert:** pravidlo má zapnuté **Automatically resolve alerts** a první alert ještě není vyřešený.
+- **Druhý test nevytvořil alert:** pravidlo vzniklo bez `--auto-mitigate false` a první alert ještě není vyřešený.
 - **SLI vyšlo jinak:** v kopírovaném dotazu chybí závorky u `between (30000 .. 30003)` nebo se změnil počet řádků v `range`.
 - **Nejde vytvořit processing rule:** není registrovaný provider `Microsoft.AlertsManagement` (viz Předpoklady).
 
@@ -209,10 +253,5 @@ Hodiny s jednou chybou mají burn rate 1 / 60 / 0,0005 = 33,3. Obě hodnoty jsou
 protože při 60 požadavcích za hodinu je i jedna chyba 1,67 %. U služeb s malým provozem proto k podmínce přidejte
 nejmenší počet chyb, jinak vás vzbudí jediný neúspěšný požadavek.
 
-**Část A a D.** Stejné nastavení popisuje [`observability/bicep/main.bicep`](../observability/bicep/main.bicep), nasadíte ho příkazem
-z oddílu Alternativa v Cloud Shellu. Samotnou action group založí i příkaz:
-
-```bash
-az monitor action-group create -g rg-sentinel-s01 -n ag-ops-s01 --short-name ops-s01 \
-  --action email oncall vas.email@example.com usecommonalertschema
-```
+**Část A a D.** Příkazy z kroků 1 až 4 jsou celé řešení, stejné pouští `nasad.sh`. Jako kód je totéž
+v [`observability/terraform/main.tf`](../observability/terraform/main.tf).

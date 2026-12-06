@@ -20,4 +20,5 @@ az network watcher show-next-hop -g "$RG" --vm "$VM_ERP" --source-ip 10.1.1.4 --
 
 run "$VM_ERP"   "test 1, netranzitivita (čekáme 100% packet loss)" "ping -c 3 -W 2 10.2.1.4"
 run "$VM_ERP"   "test 2, DNS a Private Endpoint (čekáme CNAME privatelink a 10.1.2.x)" "nslookup ${FQDN}; nc -zvw 5 ${FQDN} 443"
-run "$VM_ESHOP" "test 3, spoke bez DNS linku (čekáme veřejnou IP a timeout)" "nslookup ${FQDN}; nc -zvw 5 ${FQDN} 443"
+run "$VM_ESHOP" "test 3, spoke bez DNS linku (čekáme veřejnou IP a odpověď AuthorizationFailure, veřejný přístup je vypnutý)" \
+  "nslookup ${FQDN}; nc -zvw 5 ${FQDN} 443; curl -s -m 8 https://${FQDN}/?comp=list"

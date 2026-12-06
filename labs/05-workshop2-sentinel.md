@@ -2,31 +2,46 @@
 
 Kapitola Bezpečnost a compliance, 75 minut. Kód ke cvičení je ve složce [`sentinel/`](../sentinel/README.md).
 
+Všechny kroky jsou příkazy az pro Cloud Shell (Bash), portál slouží jen ke kontrole efektu. Těla požadavků
+(pravidlo, playbook, automation rule) jsou hotová ve složce `sentinel/az`, stejná jako v hotovém řešení `nasad.sh`.
+
 ## Výchozí stav
 
 - Předplatné `AZURE-TRAIN-01` (příklad pro účastníka 01, ke všem názvům přidávejte svou příponu `-s01`), region **West Europe**.
 - Jste Owner předplatného přes svou management group `AZ2-s01`.
 - Cloud Shell (Bash) v portálu, repo kurzu naklonované v `~/azure2-kurz` (`labs/00-priprava.md`). Příkazy v Cloud Shellu
   spouštějte z kořene repa (`cd ~/azure2-kurz`).
-- Na začátku nastavte proměnnou se svou příponou. Všechny příkazy ji používají, po novém otevření Cloud Shellu ji nastavte znovu:
+- Na začátku nastavte proměnné. Všechny příkazy je používají, po novém otevření Cloud Shellu blok spusťte znovu.
+  První řádek načte společné proměnné (`SUF`, `LOC`, `SUB_ID`, `TENANT`, `LAW`), přepne `az` na vaše předplatné
+  a přejde do kořene repa:
 
   ```bash
-  SUF=s01                                          # vaše číslo účastníka
-  az account set --subscription "AZURE-TRAIN-01"   # vaše předplatné
+  source ~/azure2-kurz/labs/promenne.sh s01
+  RG=rg-sentinel-$SUF; PB=logic-az2-incident-comment-$SUF
+  RGID=/subscriptions/$SUB_ID/resourceGroups/$RG
+  WS=$RGID/providers/Microsoft.OperationalInsights/workspaces/$LAW
+  SI=$WS/providers/Microsoft.SecurityInsights; API=api-version=2025-09-01
+  RULE_ID=bf168646-78f8-45da-ba9c-58a14704456e; AUTO_ID=d2de1e2a-cb9c-4af2-a663-133ae1a6ffd7
+  # tělo požadavku ze sentinel/az s vaším předplatným, příponou a tenantem
+  telo() { sed -e "s|__SUB__|$SUB_ID|g" -e "s|__SUF__|$SUF|g" -e "s|__TENANT__|$TENANT|g" "sentinel/az/$1"; }
   ```
+
+- Sentinel nastavujete přes `az rest` a jeho REST API (`Microsoft.SecurityInsights`, verze 2025-09-01). Rozšíření
+  `az sentinel` existuje, jeho příkazy jsou ale ve stavu Experimental. Logic App a její připojení k Sentinelu zakládáte
+  také přes `az rest`, protože `az logic workflow create` nemá parametr pro `$connections`.
 
 ## Předpoklady
 
 | Co | Jak to ověříte |
 |---|---|
-| Role **Owner** na předplatném (ve Workshopu přidělujete role identitě playbooku a Sentinelu) | Subscriptions › vaše předplatné › Access control (IAM) › View my access |
-| Registrované providery `Microsoft.OperationalInsights`, `Microsoft.SecurityInsights`, `Microsoft.Logic`, `Microsoft.Web`, `Microsoft.Insights`, `Microsoft.PolicyInsights` | příkaz pod tabulkou, registruje je lektor den předem |
+| Role **Owner** na předplatném (ve Workshopu přidělujete role identitě playbooku a Sentinelu) | `az role assignment list --assignee $(az ad signed-in-user show --query id -o tsv) --all --include-groups -o table` |
+| Registrované providery `Microsoft.OperationalInsights`, `Microsoft.SecurityInsights`, `Microsoft.Logic`, `Microsoft.Web`, `Microsoft.Insights` | příkaz pod tabulkou, registruje je lektor den předem |
 | Region **West Europe** pro workspace i playbook | jiné regiony kromě North Europe tréninkové prostředí odmítne |
 | Volné místo v limitu pěti diagnostic settings na předplatném | `az monitor diagnostic-settings subscription list -o table` |
 | Kvóta vCPU | není potřeba, workshop nevytváří žádnou VM |
 
 ```bash
-for p in Microsoft.OperationalInsights Microsoft.SecurityInsights Microsoft.Logic Microsoft.Web Microsoft.Insights Microsoft.PolicyInsights; do
+for p in Microsoft.OperationalInsights Microsoft.SecurityInsights Microsoft.Logic Microsoft.Web Microsoft.Insights; do
   echo "$p $(az provider show -n $p --query registrationState -o tsv)"
 done
 # NotRegistered opravíte příkazem az provider register -n <název>, registrace trvá několik minut
@@ -37,7 +52,7 @@ done
 Regulovaný zákazník AcmeSoft chce důkaz, že firma pozná nebezpečnou změnu sítě do několika minut a že na ni existuje zapsaná první reakce. Postavíte:
 
 1. Log Analytics workspace `law-sentinel-s01` se zapnutým Microsoft Sentinelem,
-2. konektor **Azure Activity** (Activity log předplatného do workspace),
+2. napojení **Activity logu** předplatného do workspace (diagnostic setting `az2-activity-s01`, data konektoru Azure Activity),
 3. analytické pravidlo **AZ2 – NSG otevírá port správy z internetu** (KQL),
 4. playbook `logic-az2-incident-comment-s01` (Logic App s managed identity, komentář k incidentu),
 5. automation rule, která incidentu přidá tag `az2-nsg-mgmt-port` a spustí playbook,
@@ -51,132 +66,161 @@ Do 1 Kč za celý workshop. Sentinel běží 31 dní ve zkušebním období (10 
 
 | Čas | Kroky |
 |---|---|
-| 10 min | 1 workspace a Microsoft Sentinel |
-| 15 min | 2 Content hub, konektor Azure Activity, první testovací změna (krok 6 předem) |
-| 15 min | 3 analytické pravidlo |
+| 10 min | proměnné, 1 workspace a Microsoft Sentinel |
+| 10 min | 2 Activity log do workspace, první testovací změna (krok 6 předem) |
+| 15 min | 3 dotaz vyzkoušet a založit analytické pravidlo |
 | 20 min | 4 playbook a jeho oprávnění, 5 automation rule |
-| 10 min | 6 vyvolání incidentu a kontrola |
+| 15 min | 6 vyvolání incidentu a kontrola v portálu |
 | 5 min | úklid |
+
+Celý workshop postaví jeden příkaz, `bash labs/05-workshop2-sentinel/nasad.sh s01` (asi pět minut). Příkazy níže dělají
+totéž po krocích a používají stejné názvy, takže `overeni.sh` a `uklid.sh` sedí na obě cesty.
 
 ## Krok 1: workspace a Microsoft Sentinel
 
-1. **Resource groups › Create**: Subscription `AZURE-TRAIN-01`, Resource group `rg-sentinel-s01`, Region **West Europe**, na kartě **Tags** povinné tagy (`CostCenter`, `Owner`, `Environment` = `sandbox`, `Application` = `internal`, `DataClass` = `internal`). **Review + create**.
-2. **Log Analytics workspaces › Create**: Resource group `rg-sentinel-s01`, Name `law-sentinel-s01`, Region **West Europe**. **Review + create**.
-3. **Microsoft Sentinel › Create**, vyberte `law-sentinel-s01` a **Add**. Zkušební období se zapne samo, potvrzení uvidíte v oznámení.
-
-> Pokud se po přidání objeví nabídka nebo přesměrování do **portálu Microsoft Defender** (security.microsoft.com), workspace se připojil k portálu Defender. Můžete pracovat v obou portálech, cesty pro portál Defender jsou u každého kroku. Azure portál je pro Sentinel podporovaný do 31. 3. 2027.
-
-Alternativa v Cloud Shellu:
-
 ```bash
-az group create -n rg-sentinel-$SUF -l westeurope \
+az group create -n $RG -l $LOC \
   --tags CostCenter=CC-PLATFORM Owner=platform@acmesoft.example Environment=sandbox Application=internal DataClass=internal
-az monitor log-analytics workspace create -g rg-sentinel-$SUF -n law-sentinel-$SUF -l westeurope
-# zapnutí Microsoft Sentinelu na workspace
-WS=$(az monitor log-analytics workspace show -g rg-sentinel-$SUF -n law-sentinel-$SUF --query id -o tsv)
-az rest --method put --url "$WS/providers/Microsoft.SecurityInsights/onboardingStates/default?api-version=2025-09-01" --body '{"properties":{}}'
+az monitor log-analytics workspace create -g $RG -n $LAW -l $LOC --retention-time 90
+# zapnutí Microsoft Sentinelu na workspace (onboarding state „default“)
+az rest --method put --url "$SI/onboardingStates/default?$API" --body '{"properties":{}}'
 ```
 
-Očekávaný výstup posledního příkazu je JSON, ve kterém je `"name": "default"`.
+1. Resource group s povinnými tagy AcmeSoft.
+2. Workspace s retencí 90 dní.
+3. Zapnutí Sentinelu. Očekávaný výstup je JSON, ve kterém je `"name": "default"`. Zkušební období se zapne samo.
 
-## Krok 2: konektor Azure Activity
+V portálu uvidíte: **Microsoft Sentinel** v seznamu workspace ukazuje `law-sentinel-s01`.
 
-1. V Sentinelu **Content management › Content hub**, vyhledejte **Azure Activity**, otevřete a **Install**. (Portál Defender: **Microsoft Sentinel › Content management › Content hub**.)
-2. **Configuration › Data connectors**, vyberte **Azure Activity** › **Open connector page**. (Portál Defender: **Microsoft Sentinel › Configuration › Data connectors**.)
-3. V části o diagnostic settings klikněte na **Launch Azure Policy Assignment Wizard**:
-   - **Basics › Scope**: vaše předplatné `AZURE-TRAIN-01`,
-   - **Parameters**: **Primary Log Analytics workspace** = `law-sentinel-s01` (zrušte zaškrtnutí „Only show parameters that need input“, pokud pole nevidíte),
-   - **Remediation**: zaškrtněte **Create a remediation task** (politika vytvoří diagnostic setting i pro už existující předplatné; managed identity se vytvoří sama),
-   - **Review + create** › **Create**.
-4. Hned teď udělejte **první testovací změnu z kroku 6** (NSG a pravidlo 3389). Activity log dorazí do workspace za 3 až 20 minut a do té doby budete psát pravidlo.
+> Pokud se po otevření Sentinelu objeví nabídka nebo přesměrování do **portálu Microsoft Defender** (security.microsoft.com), workspace se připojil k portálu Defender. Kontrolovat můžete v obou portálech, cesty pro portál Defender jsou u kontrol. Azure portál je pro Sentinel podporovaný do 31. 3. 2027.
 
-Remediation task může běžet i deset minut. Stav uvidíte v **Monitor › Activity log › Export Activity Logs**, kde se objeví diagnostic setting `subscriptionToLa`. Když tam po deseti minutách není, založte napojení příkazem:
+## Krok 2: Activity log do workspace
+
+Data konektoru **Azure Activity** posílá diagnostic setting na předplatném. Založíte ho přímo:
 
 ```bash
-WS=$(az monitor log-analytics workspace show -g rg-sentinel-$SUF -n law-sentinel-$SUF --query id -o tsv)
-az deployment sub create -l westeurope -f sentinel/bicep/activity-log.bicep -p workspaceId=$WS settingName=az2-activity-$SUF
+az monitor diagnostic-settings subscription create -n az2-activity-$SUF --location $LOC \
+  --workspace $WS --logs @sentinel/az/activity-logs.json
 ```
+
+1. Nastavení leží na předplatném, ne v resource group. Proto ho úklid maže zvlášť.
+2. Soubor `activity-logs.json` zapíná všech osm kategorií Activity logu (Administrative, Security, Policy …).
 
 Chyba se slovy „Data sink … is already used“ znamená, že Activity log do vašeho workspace už teče a můžete pokračovat.
+Předplatné unese nejvýš pět diagnostic settings, **ve sdíleném předplatném** proto pracujte ve dvojicích. V datech pak
+uvidíte i změny ostatních, svoje poznáte podle sloupce `Caller`.
 
-**Ve sdíleném předplatném** průvodce s politikou vynechte a každý použijte příkaz výše. Politika zakládá vždy nastavení se stejným názvem a účastníci by si ho navzájem přepsali. Předplatné unese nejvýš pět diagnostic settings, při větší skupině pracujte ve dvojicích. V datech pak uvidíte i změny ostatních, svoje poznáte podle sloupce `Caller`.
+Hned teď udělejte **první testovací změnu z kroku 6** (NSG a pravidlo 3389). Activity log dorazí do workspace za 3 až 20
+minut a do té doby budete psát pravidlo.
 
-Kontrola: v Sentinelu **Logs** (portál Defender: **Investigation & response › Hunting › Advanced hunting**) spusťte `sentinel/kql/azureactivity-kontrola.kql`. Kategorie `Administrative` musí mít záznamy.
+V portálu uvidíte: **Monitor › Activity log › Export Activity Logs**, nastavení `az2-activity-s01`.
+
+Kontrola dat (rozšíření `log-analytics` se při prvním použití nainstaluje samo):
+
+```bash
+CID=$(az monitor log-analytics workspace show -g $RG -n $LAW --query customerId -o tsv)
+az monitor log-analytics query -w $CID --analytics-query "$(cat sentinel/kql/azureactivity-kontrola.kql)" -o table
+```
+
+Kategorie `Administrative` musí mít záznamy.
 
 ## Krok 3: analytické pravidlo
 
-1. Dotaz z `sentinel/kql/nsg-open-mgmt-port.kql` nejdřív vyzkoušejte v **Logs** **bez řádku** `| where ingestion_time() > ago(10m)` (jinak uvidíte jen data přijatá v posledních deseti minutách). Testovací změna z kroku 2 by se měla objevit.
-2. **Configuration › Analytics › Create › Scheduled query rule** (portál Defender: **Investigation & response › Detection › Analytics**).
-3. **General**: Name `AZ2 – NSG otevírá port správy z internetu`, Severity **Medium**, MITRE ATT&CK **Initial Access** a **Defense Evasion**, Status **Enabled**.
-4. **Set rule logic**:
-   - **Rule query**: celý obsah souboru `nsg-open-mgmt-port.kql` (včetně řádku s `ingestion_time()`),
-   - **Entity mapping**: Account › FullName = `Caller`; IP › Address = `CallerIpAddress`; Azure resource › ResourceId = `NsgRule`,
-   - **Query scheduling**: Run query every **5 minutes**, Lookup data from the last **30 minutes**,
-   - **Alert threshold**: Is greater than **0**,
-   - **Event grouping**: Group all events into a single alert.
-5. **Incident settings**: Create incidents **Enabled**; Alert grouping **Enabled**, Limit the group to alerts created within **1 hour**, Group alerts into a single incident if **all the entities match**.
-6. **Automated response**: zatím nic. **Review + create** › **Save**.
+Dotaz z `sentinel/kql/nsg-open-mgmt-port.kql` nejdřív vyzkoušejte **bez řádku** `| where ingestion_time() > ago(10m)`
+(jinak uvidíte jen data přijatá v posledních deseti minutách). Testovací změna z kroku 2 by se měla objevit:
+
+```bash
+az monitor log-analytics query -w $CID -o table \
+  --analytics-query "$(grep -v 'ingestion_time() >' sentinel/kql/nsg-open-mgmt-port.kql)"
+```
+
+Pak pravidlo založte. Tělo `sentinel/az/pravidlo-nsg.json` obsahuje celý dotaz včetně řádku s `ingestion_time()`:
+
+```bash
+az rest --method put --url "$SI/alertRules/$RULE_ID?$API" --body @sentinel/az/pravidlo-nsg.json
+```
+
+1. `kind` **Scheduled**, Severity **Medium**, MITRE ATT&CK **Initial Access** a **Defense Evasion**.
+2. Běh každých **5 minut** (`queryFrequency` PT5M), data za posledních **30 minut** (`queryPeriod` PT30M), výstraha při počtu větším než **0**.
+3. Entity: Account › FullName = `Caller`; IP › Address = `CallerIpAddress`; Azure resource › ResourceId = `NsgRule`.
+4. Všechny řádky jednoho běhu dají jednu výstrahu (`SingleAlert`). Incident se zakládá a výstrahy se stejnými entitami
+   se do hodiny slučují do jednoho (`AllEntities`, PT1H).
+
+V portálu uvidíte: Sentinel › **Configuration › Analytics › Active rules** (portál Defender: **Investigation & response ›
+Detection › Analytics**), pravidlo `AZ2 – NSG otevírá port správy z internetu` se stavem Enabled.
 
 Proč 5, 10 a 30 minut: pravidlo běží každých pět minut. Lookback 30 minut pokryje Activity log, který dorazil se zpožděním až 20 minut. Filtr `ingestion_time() > ago(10m)` z něj vezme jen nově přijaté záznamy, jinak by se stejná změna hlásila půl hodiny při každém běhu. Okno 10 minut je schválně delší než interval, protože Sentinel spouští pravidla s pětiminutovým zpožděním. Jedna změna tak může vytvořit dvě výstrahy, seskupení podle entit z nich udělá jeden incident.
 
 Proč dotaz čte `responseBody` i `requestbody`: jedna změna NSG zapíše do Activity logu několik záznamů (Start, Accept, Success) a obsah pravidla, tedy port a zdroj, nese jen některý z nich. Dotaz proto bere všechny kromě neúspěšných a řádky sloučí příkazem `summarize`.
 
-Alternativa v Cloud Shellu:
-
-```bash
-az deployment group create -g rg-sentinel-$SUF -f sentinel/bicep/rule-nsg.bicep -p workspaceName=law-sentinel-$SUF
-```
+Když dotaz v `.kql` změníte, přeneste změnu i do pole `query` v `pravidlo-nsg.json` (v JSON jsou uvozovky a konce řádků escapované).
 
 ## Krok 4: playbook a jeho oprávnění
 
-1. **Configuration › Automation › Create › Playbook with incident trigger** (portál Defender: **Microsoft Sentinel › Configuration › Automation**).
-   - Resource group `rg-sentinel-s01`, Playbook name `logic-az2-incident-comment-s01`, Region West Europe. **Next** › **Create and continue to designer**.
-2. V návrháři Logic App má spouštěč **Microsoft Sentinel incident** připojení. Pokud se ptá na přihlášení, zvolte **Connect with managed identity** (system-assigned).
-3. **+ New step** (nebo **+** pod spouštěčem) › vyhledejte **Microsoft Sentinel** › akce **Add comment to incident (V3)**:
-   - **Incident ARM id**: z dynamického obsahu **Incident ARM ID**,
-   - **Incident comment message**: například `Playbook AZ2: incident převzat automaticky. Ověřte autora změny (Caller), pravidlo NSG odstraňte nebo omezte na IP správy a výsledek zapište do komentáře.`
-   - **Save**.
-4. Oprávnění playbooku k incidentům: Logic App `logic-az2-incident-comment-s01` › **Settings › Identity** › System assigned je **On** › **Azure role assignments** › **Add role assignment**: Scope **Resource group**, `rg-sentinel-s01`, Role **Microsoft Sentinel Responder** › **Save**.
-5. Oprávnění Sentinelu spouštět playbooky: Sentinel › **Configuration › Settings › Settings** › **Playbook permissions** › **Configure permissions**, zaškrtněte `rg-sentinel-s01` › **Apply**. (Portál Defender: **Setup & configuration › Settings › Microsoft Sentinel** › workspace › **Playbook permissions**.) K tomu potřebujete roli Owner na resource group, kterou máte.
-
-Alternativa v Cloud Shellu (playbook včetně připojení s managed identity):
-
 ```bash
-RGID=$(az group show -n rg-sentinel-$SUF --query id -o tsv)
-az deployment group create -g rg-sentinel-$SUF -f sentinel/bicep/playbook.bicep -p playbookName=logic-az2-incident-comment-$SUF
-PID=$(az resource show -g rg-sentinel-$SUF -n logic-az2-incident-comment-$SUF \
-  --resource-type Microsoft.Logic/workflows --query identity.principalId -o tsv)
-# playbook smí psát do incidentů
+CONN=$RGID/providers/Microsoft.Web/connections/azuresentinel-$PB
+LOGIC=$RGID/providers/Microsoft.Logic/workflows/$PB
+# připojení k Sentinelu, které se přihlašuje managed identity
+az rest --method put --url "$CONN?api-version=2016-06-01" --body "$(telo pripojeni.json)"
+# Logic App se spouštěčem Microsoft Sentinel incident a akcí Add comment to incident (V3)
+PID=$(az rest --method put --url "$LOGIC?api-version=2019-05-01" \
+  --body "$(telo playbook.json)" --query identity.principalId -o tsv)
+# identita playbooku smí psát komentáře k incidentům
 az role assignment create --assignee-object-id $PID --assignee-principal-type ServicePrincipal \
   --role "Microsoft Sentinel Responder" --scope $RGID
-# Sentinel smí playbook spustit (totéž co Playbook permissions v portálu)
+# Sentinel smí playbooky v resource group spouštět (aplikace Azure Security Insights)
 SID=$(az ad sp show --id 98785600-1bb7-4fb9-b9fa-19afe2c8a360 --query id -o tsv)
 az role assignment create --assignee-object-id $SID --assignee-principal-type ServicePrincipal \
   --role "Microsoft Sentinel Automation Contributor" --scope $RGID
 ```
 
+1. Připojení `azuresentinel-logic-az2-incident-comment-s01` má `parameterValueType` **Alternative**, tedy přihlášení
+   managed identity bez hesla (Microsoft Learn, Authenticate access with managed identities, Logic Apps Consumption).
+2. Playbook dostane system-assigned identitu, příkaz vypíše její `principalId` do proměnné `PID`.
+3. Role **Microsoft Sentinel Responder** na `rg-sentinel-s01`. Bez ní skončí akce komentáře chybou 403.
+4. Role **Microsoft Sentinel Automation Contributor** pro Sentinel. Totéž v portálu dělá **Playbook permissions**.
+
+V portálu uvidíte: Logic App `logic-az2-incident-comment-s01` › **Logic app designer** se spouštěčem **Microsoft Sentinel
+incident** a akcí **Add comment to incident (V3)**, v **Settings › Identity** je System assigned **On**.
+
 ## Krok 5: automation rule
 
-1. **Configuration › Automation › Create › Automation rule**.
-2. Name `AZ2 – tag a komentář k incidentu NSG`, Trigger **When incident is created**.
-3. Conditions: **Analytic rule name** › **Contains** › vyberte pravidlo `AZ2 – NSG otevírá port správy z internetu`.
-4. Actions: **Add tags** › `az2-nsg-mgmt-port`; **+ Add action** › **Run playbook** › `logic-az2-incident-comment-s01`.
-5. Order **1**, Expiration **Indefinite** › **Apply**.
+```bash
+az rest --method put --url "$SI/automationRules/$AUTO_ID?$API" --body "$(telo automation-rule.json)"
+```
+
+1. Název `AZ2 – tag a komentář k incidentu NSG`, spouští se při založení incidentu (`Incidents`, `Created`), Order **1**.
+2. Podmínka: incident pochází z pravidla `$RULE_ID` (`IncidentRelatedAnalyticRuleIds` › **Contains**).
+3. Akce 1 přidá tag `az2-nsg-mgmt-port`, akce 2 spustí playbook `logic-az2-incident-comment-s01`.
+
+Chyba „missing required permissions“ znamená, že role z kroku 4 ještě nepropsala. Počkejte minutu a příkaz opakujte.
+
+V portálu uvidíte: Sentinel › **Configuration › Automation** (portál Defender: **Microsoft Sentinel › Configuration ›
+Automation**), pravidlo `AZ2 – tag a komentář k incidentu NSG`.
 
 ## Krok 6: vyvolání incidentu a kontrola
 
 ```bash
-az network nsg create -g rg-sentinel-$SUF -n nsg-test-$SUF -l westeurope
-az network nsg rule create -g rg-sentinel-$SUF --nsg-name nsg-test-$SUF -n allow-rdp-internet \
+az network nsg create -g $RG -n nsg-test-$SUF -l $LOC
+az network nsg rule create -g $RG --nsg-name nsg-test-$SUF -n allow-rdp-internet \
   --priority 100 --direction Inbound --access Allow --protocol Tcp \
   --source-address-prefixes Internet --destination-port-ranges 3389
 # druhý pokus po vytvoření pravidla: změňte port na 22 nebo prioritu na 110
-az network nsg rule update -g rg-sentinel-$SUF --nsg-name nsg-test-$SUF -n allow-rdp-internet --priority 110
+az network nsg rule update -g $RG --nsg-name nsg-test-$SUF -n allow-rdp-internet --priority 110
 ```
 
-V portálu: **Network security groups › nsg-test-s01 › Settings › Inbound security rules › Add**, Source **Service Tag** › **Internet**, Destination port ranges `3389`, Protocol TCP, Action Allow, Priority 100.
+1. NSG bez VM nic nestojí a nic neotevírá, slouží jen jako zdroj záznamu v Activity logu.
+2. Pravidlo povoluje TCP 3389 ze service tagu `Internet`, přesně to hledá dotaz z kroku 3.
+3. Změna priority zapíše do Activity logu nový záznam a vyvolá další výstrahu.
 
-Za 10 až 25 minut:
+Za 10 až 25 minut se zeptejte na incidenty s tagem z automation rule:
+
+```bash
+az rest --method get --url "$SI/incidents?$API" \
+  --query "value[?properties.labels[?labelName=='az2-nsg-mgmt-port']].{cislo:properties.incidentNumber, nazev:properties.title, stav:properties.status}" -o table
+```
+
+V portálu pak ukažte efekt celého řetězce:
 
 1. Sentinel › **Threat management › Incidents** (portál Defender: **Investigation & response › Incidents & alerts › Incidents**): incident `AZ2 – NSG otevírá port správy z internetu`.
 2. Incident › **Entities**: Account, IP, Azure resource.
@@ -214,9 +258,11 @@ OK     playbook aspoň jednou doběhl ve stavu Succeeded
 ## Pasti
 
 - **Zpoždění Activity logu** je 3 až 20 minut. Bez první testovací změny v kroku 2 nemáte data na ladění dotazu.
-- **Results simulation** v průvodci pravidlem ukáže nulu kvůli filtru `ingestion_time()`. To je v pořádku.
-- **Playbook se nenabízí** v automation rule: chybí **Playbook permissions** na `rg-sentinel-s01`.
-- **Běh playbooku skončí 403 Forbidden** v kroku komentáře: identita playbooku nemá roli **Microsoft Sentinel Responder**, nebo ji ještě nepropsala (počkejte 5 minut a běh opakujte tlačítkem **Resubmit**).
+- **První změna NSG do workspace nedorazila.** Nastavení z kroku 2 začne posílat data až několik minut po založení,
+  změnu udělanou hned po něm může vynechat (zkouška 5. 12. 2026). Udělejte druhý pokus z kroku 6 (změna priority).
+- **Dotaz s filtrem `ingestion_time()`** vrátí při ručním spuštění často nulu. Zkoušejte ho bez tohoto řádku jako v kroku 3.
+- **Automation rule playbook nespustí**: Sentinel nemá roli Microsoft Sentinel Automation Contributor na `rg-sentinel-s01` (krok 4, bod 4).
+- **Běh playbooku skončí 403 Forbidden** v kroku komentáře: identita playbooku nemá roli **Microsoft Sentinel Responder**, nebo ji ještě nepropsala (počkejte 5 minut a v portálu běh opakujte tlačítkem **Resubmit**).
 - **Pravidlo nic nenajde, data přitom jsou**: NSG pravidlo má jako zdroj rozsah IP adres nebo port v rozsahu (například `3380-3390`). Spusťte `sentinel/kql/nsg-zmeny-hunting.kql` a podívejte se do sloupců `RequestBody` a `ResponseBody`.
 - **Pravidlo založené spolu s NSG** (například šablonou, která má pravidla přímo v NSG) zapíše Activity log jako změnu celé NSG. Tento dotaz ji nehlídá, pravidlo proto vytvořte samostatně podle kroku 6.
 - Po připojení k portálu Defender se automation rule může spustit až 10 minut po vytvoření incidentu.
@@ -226,10 +272,12 @@ OK     playbook aspoň jednou doběhl ve stavu Succeeded
 
 > **Workspace `law-sentinel-s01` ještě nemažte.** Pracuje s ním Mini-lab 7 (KQL, SLO a alerty). Úklid spusťte až po něm, nejlépe na konci kurzu.
 
-Hned po workshopu smažte jen testovací NSG a pravidlo `AZ2 – NSG…` v **Analytics** vypněte (**Disable**):
+Hned po workshopu smažte jen testovací NSG a pravidlo `AZ2 – NSG…` vypněte (stejné tělo s `"enabled": false`):
 
 ```bash
-az network nsg delete -g rg-sentinel-$SUF -n nsg-test-$SUF
+az network nsg delete -g $RG -n nsg-test-$SUF
+az rest --method put --url "$SI/alertRules/$RULE_ID?$API" \
+  --body "$(sed 's/"enabled": true/"enabled": false/' sentinel/az/pravidlo-nsg.json)"
 ```
 
 Po Mini-labu 7 spusťte úklid. Bez `--provest` jen vypíše, co by smazal:
@@ -239,26 +287,50 @@ bash labs/05-workshop2-sentinel/uklid.sh $SUF
 bash labs/05-workshop2-sentinel/uklid.sh $SUF --provest
 ```
 
-Skript smaže přiřazení politiky konektoru a role jeho identity, **diagnostic setting na předplatném**, workspace natrvalo a nakonec celou resource group. Diagnostic setting leží na předplatném, proto samotné smazání resource group nestačí a nastavení by tam zůstalo. Ručně ho najdete v **Monitor › Activity log › Export Activity Logs**, nebo příkazem:
+Skript smaže případné přiřazení politiky z průvodce konektoru v portálu a role jeho identity, **diagnostic setting na předplatném**, workspace natrvalo a nakonec celou resource group. Diagnostic setting leží na předplatném, proto samotné smazání resource group nestačí a nastavení by tam zůstalo. V portálu ho uvidíte v **Monitor › Activity log › Export Activity Logs**, příkazem ho najdete a smažete takto:
 
 ```bash
 az monitor diagnostic-settings subscription list -o table
-az monitor diagnostic-settings subscription delete -n az2-activity-$SUF --yes   # z průvodce se jmenuje subscriptionToLa
+az monitor diagnostic-settings subscription delete -n az2-activity-$SUF --yes   # z průvodce konektoru v portálu se jmenuje subscriptionToLa
 ```
 
 ## Řešení
 
-### Vše najednou z Bicep
+### Vše najednou jedním skriptem
 
-Skript postaví celý workshop jedním během, asi za pět minut. Hodí se, když vám dojde čas, nebo když chcete porovnat svoje řešení:
+Skript postaví celý workshop stejnými příkazy az jako kroky 1 až 6, asi za pět minut. Hodí se, když vám dojde čas,
+nebo když chcete porovnat svoje řešení:
 
 ```bash
 bash labs/05-workshop2-sentinel/nasad.sh $SUF
 ```
 
-Vytvoří resource group, přidělí Sentinelu právo spouštět playbooky, z `sentinel/bicep/main.bicep` nasadí workspace, Sentinel, analytické pravidlo, playbook s rolí Microsoft Sentinel Responder a automation rule, připojí Activity log a založí testovací NSG. Skript můžete pustit opakovaně. Ve workspace, kde jste už pravidlo a automation rule vytvořili ručně, vzniknou vedle nich druhé, ruční proto vypněte.
+Příkazy `az rest --method put` zdroj se stejným názvem jen přepíšou, skript proto můžete pustit opakovaně i po
+vlastních krocích. Activity log, který už do workspace teče, nechá být. Role přidělí, jen když chybí.
 
-Skript používá service principal **Azure Security Insights** (aplikace `98785600-1bb7-4fb9-b9fa-19afe2c8a360`), za který Sentinel playbooky spouští. Když ho v tenantu nesmíte číst, nastavte **Playbook permissions** v portálu (krok 4.5).
+Skript používá service principal **Azure Security Insights** (aplikace `98785600-1bb7-4fb9-b9fa-19afe2c8a360`), za který
+Sentinel playbooky spouští. Když ho v tenantu nesmíte číst, nastavte v portálu Sentinel › **Configuration › Settings ›
+Settings › Playbook permissions** na `rg-sentinel-s01`.
+
+### Varianta jako kód (Terraform)
+
+Stejný řetězec popisuje `sentinel/terraform` (azurerm a azapi, pravidlo a automation rule mají stejná ID jako tělo v
+`sentinel/az`). Hodí se, když chcete detekce verzovat a nasazovat pipeline. V Cloud Shellu, kde je Terraform předinstalovaný:
+
+```bash
+TFS=${SUF}tf                                   # jiná přípona, příkazy az už zdroje s příponou $SUF založily
+export ARM_SUBSCRIPTION_ID=$SUB_ID
+az group create -n rg-sentinel-$TFS -l $LOC \
+  --tags CostCenter=CC-PLATFORM Owner=platform@acmesoft.example Environment=sandbox Application=internal DataClass=internal
+terraform -chdir=sentinel/terraform init
+terraform -chdir=sentinel/terraform plan -var suffix=$TFS -var sentinel_principal_id=$SID
+terraform -chdir=sentinel/terraform apply -var suffix=$TFS -var sentinel_principal_id=$SID
+```
+
+1. Terraform zakládá vše od začátku, ve workspace postaveném příkazy az by skončil chybou „already exists“.
+2. `SID` je identita Sentinelu z kroku 4, Terraform jí přidělí roli Automation Contributor.
+3. Napojení Activity logu zabere další z pěti míst na předplatném. Variantu proto zkoušejte jen ve vlastním předplatném
+   a smažte ji příkazem `terraform -chdir=sentinel/terraform destroy -var suffix=$TFS`.
 
 ### Kontrolní dotazy
 
@@ -285,10 +357,11 @@ Očekávaný výsledek: dotaz 1 vrátí řádek se zpožděním příjmu v jedno
 
 | Příznak | Oprava |
 |---|---|
-| `AzureActivity` je prázdná ani po 20 minutách | remediation task politiky neproběhl; **Monitor › Activity log › Export Activity Logs** ukáže, zda diagnostic setting existuje |
+| `AzureActivity` je prázdná ani po 20 minutách | diagnostic setting z kroku 2 chybí, ověřte `az monitor diagnostic-settings subscription list -o table` |
 | Pravidlo nic nenajde, data jsou | jiný zdroj nebo port v rozsahu, ověřte `RequestBody` a `ResponseBody` v `nsg-zmeny-hunting.kql` |
-| Incident je, tag ani komentář ne | automation rule má špatnou podmínku nebo je vypnutá |
-| Playbook nejde vybrat v automation rule | chybí Playbook permissions na `rg-sentinel-s01` |
+| Incident je, tag ani komentář ne | automation rule chybí nebo je vypnutá, `az rest --method get --url "$SI/automationRules?$API"` |
+| Playbook se nespustí, tag na incidentu je | Sentinel nemá roli Microsoft Sentinel Automation Contributor na `rg-sentinel-s01` |
 | Běh Logic App 403 Forbidden | identita playbooku nemá Microsoft Sentinel Responder |
 | Stejná změna zakládá další a další incidenty | chybí filtr `ingestion_time()`, nebo je vypnuté seskupení alertů (Alert grouping) |
-| Nasazení `main.bicep` hlásí „missing required permissions“ u automation rule | Sentinel ještě nemá roli Automation Contributor na `rg-sentinel-s01`, počkejte minutu a nasazení opakujte |
+| „missing required permissions“ u automation rule | Sentinel ještě nemá roli Automation Contributor na `rg-sentinel-s01`, počkejte minutu a příkaz opakujte |
+| `terraform apply` hlásí „already exists … needs to be imported“ | zdroj už založily příkazy az, Terraform zkoušejte s jinou příponou nebo po úklidu |

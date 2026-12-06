@@ -9,6 +9,14 @@ RG_ID="/subscriptions/$SUB_ID/resourceGroups/$RG"
 WS_ID="$RG_ID/providers/Microsoft.OperationalInsights/workspaces/$LAW"
 SI="$WS_ID/providers/Microsoft.SecurityInsights"
 SI_API="api-version=2025-09-01"
+# pevná ID pravidla a automation rule, stejná v zadání (az), v sentinel/az/*.json i v sentinel/terraform
+RULE_ID="bf168646-78f8-45da-ba9c-58a14704456e"
+AUTO_ID="d2de1e2a-cb9c-4af2-a663-133ae1a6ffd7"
+AZ_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../sentinel/az" && pwd)"
+# telo <soubor>: tělo požadavku ze sentinel/az s doplněným předplatným, příponou a tenantem (stejně jako v zadání)
+telo() {
+  sed -e "s|__SUB__|$SUB_ID|g" -e "s|__SUF__|$SUF|g" -e "s|__TENANT__|${TENANT:-}|g" "$AZ_DIR/$1"
+}
 # GUID vestavěných rolí (Microsoft Learn, Azure built-in roles)
 ROLE_RESPONDER="3e150937-b8fe-4cfb-8069-0eaf05ecd056"
 ROLE_AUTOMATION="f4c81013-99ee-4d62-a7ee-b3f1f648599a"

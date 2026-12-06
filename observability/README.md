@@ -11,23 +11,29 @@ Knihovna obecných dotazů KQL je ve složce [`kql/`](../kql/README.md).
 | `slo-burnrate-syntetika.kql` | burn rate po hodinách na stejných syntetických datech (mini-lab) |
 | `slo-eshop-apprequests.kql` | SLI e-shopu za 30 dní nad tabulkou `AppRequests` (Application Insights) |
 | `slo-eshop-burnrate-alert.kql` | dotaz pro log search alert rychlého spalování (okno 1 h, burn rate 14,4) |
-| `bicep/main.bicep` | action group, log search alert nad `AzureActivity` a dvě alert processing rules |
+| `terraform/` | Terraform (azurerm): action group, log search alert nad `AzureActivity` a dvě alert processing rules |
 | `runbook-incident.md` | šablona runbooku incidentu |
 | `runbooks/eshop-burn-fast.md` | vyplněný runbook k alertu `alr-eshop-burn-fast` ze slidu Runbook v noci |
 | `postmortem.md` | šablona postmortemu bez obviňování |
 
-## Jak spustit Bicep
+## Jak spustit Terraform
 
 Předpoklad: resource group `rg-sentinel-s01` s workspace `law-sentinel-s01` z Workshopu 2 a s napojeným
-Activity logem (`sentinel/bicep/activity-log.bicep`). Všechno založí jeden příkaz z kořene repa:
+Activity logem. V Cloud Shellu z kořene repa (stav zůstane lokálně v `terraform.tfstate`):
 
 ```bash
-az deployment group create -g rg-sentinel-s01 -f observability/bicep/main.bicep \
-  -p suffix=s01 emailAddress=vas.email@example.com
+cd observability/terraform
+export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+terraform init
+terraform plan  -var suffix=s01 -var email_address=vas.email@example.com
+terraform apply -var suffix=s01 -var email_address=vas.email@example.com
 ```
 
-Pracujete pod jiným účtem než `student01`? Přidejte `callerPrefix=<začátek vašeho přihlašovacího jména>`, jinak alert
-vaše mazání nezachytí. Okno údržby začne 35 minut po nasazení a skončí za tři hodiny. Druhé nasazení ho posune.
+Místo `-var` můžete zkopírovat `terraform.tfvars.example` na `terraform.tfvars` a upravit ho.
+Pracujete pod jiným účtem než `student01`? Přidejte `-var caller_prefix=<začátek vašeho přihlašovacího jména>`, jinak alert
+vaše mazání nezachytí. Ve sdíleném workspace přidejte `-var resource_group_name=… -var workspace_name=…`.
+Okno údržby začne 35 minut po prvním nasazení a skončí za tři hodiny. Další `apply` ho neposune, nové okno založí
+`terraform apply -replace=azurerm_monitor_alert_processing_rule_suppression.maintenance -var …`.
 
 ## Co se vytvoří
 

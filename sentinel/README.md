@@ -14,42 +14,48 @@ incident, automation rule a playbook, který k incidentu přidá komentář.
 | `kql/kontrola-retezce.kql` | kontrola, že pravidlo vytvořilo alert a incident s tagem |
 | `kql/azureactivity-kontrola.kql` | kontrola, že konektor Azure Activity posílá data |
 | `kql/dfc-recommendations.kql` | Azure Resource Graph: nezdravá doporučení Defender for Cloud (Mini-lab 4) |
-| `bicep/main.bicep` + `main.bicepparam` | vše pro workshop: workspace `law-sentinel-<suffix>`, zapnutí Sentinelu, pravidlo, playbook, role Microsoft Sentinel Responder, automation rule |
-| `bicep/rule-nsg.bicep` | jen analytické pravidlo (Microsoft.SecurityInsights/alertRules, kind Scheduled), dotaz načte z `kql/` |
-| `bicep/playbook.bicep` | jen playbook: Logic App (Consumption) se spouštěčem Microsoft Sentinel incident a akcí Add comment to incident (V3), připojení přes managed identity |
-| `bicep/activity-log.bicep` | diagnostic setting předplatného: Activity log do workspace (alternativa ke konektoru přes Azure Policy) |
-| `arm/playbook-incident-comment.json` | ARM šablona playbooku (vygenerovaná z `playbook.bicep`), pro **Deploy a custom template** v portálu |
-| `arm/rule-nsg-open-mgmt-port.json` | ARM šablona pravidla (vygenerovaná z `rule-nsg.bicep`) |
+| `az/pravidlo-nsg.json` | tělo analytického pravidla pro `az rest` (Scheduled, dotaz z `kql/nsg-open-mgmt-port.kql` v poli `query`, ID `bf168646-…`) |
+| `az/activity-logs.json` | kategorie Activity logu pro `az monitor diagnostic-settings subscription create --logs` |
+| `az/pripojeni.json` | API připojení `azuresentinel-…` s managed identity (`parameterValueType: Alternative`) |
+| `az/playbook.json` | Logic App se spouštěčem Microsoft Sentinel incident a akcí Add comment to incident (V3), system-assigned identita |
+| `az/automation-rule.json` | automation rule: tag `az2-nsg-mgmt-port` a spuštění playbooku (ID `d2de1e2a-…`) |
+| `terraform/main.tf` | workspace `law-sentinel-<suffix>`, zapnutí Sentinelu, Activity log předplatného (diagnostic setting), analytické pravidlo (dotaz čte z `kql/nsg-open-mgmt-port.kql`), role a automation rule |
+| `terraform/playbook.tf` | playbook: Logic App (Consumption) se spouštěčem Microsoft Sentinel incident a akcí Add comment to incident (V3), API připojení přes managed identity (`azapi`) |
+| `terraform/variables.tf` | `suffix`, `create_workspace` (false = workspace z portálu), `activity_log`, `sentinel_principal_id`, tagy |
+| `terraform/versions.tf`, `providers.tf`, `outputs.tf` | providery `azurerm` (~> 5.0) a `azapi` (~> 2.0), stav lokálně v této složce |
 
 ## Jak spustit
 
-V Cloud Shellu (Bash), z kořene repa, pro účastníka 01:
+Hlavní cesta jsou příkazy az po krocích v [zadání Workshopu 2](../labs/05-workshop2-sentinel.md). Soubory `az/*.json`
+obsahují zástupné řetězce `__SUB__`, `__SUF__` a `__TENANT__`, které zadání doplní funkcí `telo` (příkaz `sed`).
+Celý postup jedním během, v Cloud Shellu (Bash) z kořene repa, pro účastníka 01:
 
 ```bash
-bash labs/05-workshop2-sentinel/nasad.sh s01      # všechno jedním během, včetně rolí a testovací změny NSG
+bash labs/05-workshop2-sentinel/nasad.sh s01      # stejné příkazy az jako zadání, včetně rolí a testovací změny NSG
 bash labs/05-workshop2-sentinel/overeni.sh s01    # kontrola po 10 až 25 minutách
 ```
 
-Jednotlivé kroky ručně:
+Když změníte dotaz v `kql/nsg-open-mgmt-port.kql`, přeneste ho i do pole `query` v `az/pravidlo-nsg.json`.
+Terraform ho čte ze souboru `.kql` sám.
+
+Varianta jako kód, Terraformem (resource group musí existovat, ve workspace postaveném příkazy az skončí chybou
+„already exists“, proto jiná přípona):
 
 ```bash
-az group create -n rg-sentinel-s01 -l westeurope
+az group create -n rg-sentinel-s01tf -l westeurope
+export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
 # object ID service principalu Azure Security Insights, bez něj nastavte Playbook permissions v portálu
 SID=$(az ad sp show --id 98785600-1bb7-4fb9-b9fa-19afe2c8a360 --query id -o tsv)
-az deployment group create -g rg-sentinel-s01 -f sentinel/bicep/main.bicep -p suffix=s01 sentinelPrincipalId=$SID
-WS=$(az monitor log-analytics workspace show -g rg-sentinel-s01 -n law-sentinel-s01 --query id -o tsv)
-az deployment sub create -l westeurope -f sentinel/bicep/activity-log.bicep -p workspaceId=$WS settingName=az2-activity-s01
+terraform -chdir=sentinel/terraform init
+terraform -chdir=sentinel/terraform apply -var suffix=s01tf -var sentinel_principal_id=$SID
 ```
 
-První nasazení může u automation rule skončit chybou oprávnění, než se role propíše. Po minutě ho spusťte znovu.
+První `apply` může u automation rule skončit chybou oprávnění, než se role propíše. Po minutě ho spusťte znovu.
+Existující workspace použijete s `-var create_workspace=false`. Když už Activity log do workspace teče
+(průvodce konektoru Azure Activity), přidejte `-var activity_log=false`, předplatné má jen pět diagnostic settings.
 
-ARM šablony nasadíte i bez Cloud Shellu: portál › **Deploy a custom template** › **Build your own template in the editor** › **Load file**.
-Šablony v `arm/` se generují z Bicep:
-
-```bash
-az bicep build --file sentinel/bicep/playbook.bicep --outfile sentinel/arm/playbook-incident-comment.json
-az bicep build --file sentinel/bicep/rule-nsg.bicep --outfile sentinel/arm/rule-nsg-open-mgmt-port.json
-```
+Proč dvě knihovny: `azurerm` má prostředky pro Sentinel (`azurerm_sentinel_*`), API připojení s managed identity
+(`parameterValueType: Alternative`) ale neumí, proto jsou Logic App a připojení přes `azapi` s ARM definicí.
 
 ## Co se vytvoří
 
@@ -58,7 +64,7 @@ az bicep build --file sentinel/bicep/rule-nsg.bicep --outfile sentinel/arm/rule-
 - Logic App `logic-az2-incident-comment-s01` s system-assigned managed identity a API připojení `azuresentinel-…`,
 - přiřazení role **Microsoft Sentinel Responder** identitě playbooku na resource group,
 - automation rule **AZ2 – tag a komentář k incidentu NSG** (při vytvoření incidentu z pravidla přidá tag `az2-nsg-mgmt-port` a spustí playbook),
-- s `activity-log.bicep` diagnostic setting předplatného `az2-activity-s01`.
+- diagnostic setting předplatného `az2-activity-s01` (Activity log do workspace).
 
 ## Kolik to stojí
 
@@ -77,11 +83,13 @@ bash labs/05-workshop2-sentinel/uklid.sh s01 --provest
 ```
 
 Diagnostic setting a přiřazení politiky leží na předplatném. Smazání resource group je neodstraní, skript je maže zvlášť.
+Nakonec smaže i lokální stav Terraformu (`sentinel/terraform/terraform.tfstate`). Variantu z Terraformu smažete
+`terraform -chdir=sentinel/terraform destroy -var suffix=s01tf`.
 
 ## Zdroje
 
-- Microsoft Learn: Create scheduled analytics rules, Near-real-time rules, Automate threat response with playbooks,
+- Microsoft Learn: REST API Microsoft.SecurityInsights 2025-09-01 (Alert Rules, Automation Rules, Sentinel Onboarding States), Authenticate access with managed identities (Logic Apps, připojení `parameterValueType: Alternative`), Create scheduled analytics rules, Near-real-time rules, Automate threat response with playbooks,
   Authenticate playbooks to Microsoft Sentinel, Automation rules, Plan costs and understand pricing and billing (Sentinel).
-- Šablony ARM: `Microsoft.SecurityInsights/alertRules@2025-09-01`, `automationRules@2025-09-01`, `onboardingStates@2025-09-01`.
+- Terraform Registry: provider `hashicorp/azurerm` (`azurerm_sentinel_alert_rule_scheduled`, `azurerm_sentinel_automation_rule`, `azurerm_sentinel_log_analytics_workspace_onboarding`), provider `Azure/azapi`.
 - Dotaz na NSG vychází z hunting dotazu „Port opened for an Azure Resource“ (řešení Azure Activity v repu Azure/Azure-Sentinel), který čte obsah pravidla z `responseBody`.
 - Vzor playbooku: oficiální šablony v repu Azure/Azure-Sentinel (řešení SentinelSOARessentials).

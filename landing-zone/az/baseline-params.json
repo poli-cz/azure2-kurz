@@ -1,0 +1,27 @@
+{
+  "allowedLocations": {
+    "type": "Array",
+    "metadata": {
+      "displayName": "Povolené regiony",
+      "strongType": "location"
+    }
+  },
+  "costCenterDefault": {
+    "type": "String",
+    "defaultValue": "CC-UNASSIGNED",
+    "metadata": {
+      "displayName": "Výchozí CostCenter"
+    }
+  },
+  "diagnosticResourceTypes": {
+    "type": "Array",
+    "defaultValue": [
+      "Microsoft.KeyVault/vaults",
+      "Microsoft.Network/networkSecurityGroups"
+    ],
+    "metadata": {
+      "displayName": "Typy zdrojů s auditem diagnostiky",
+      "strongType": "resourceTypes"
+    }
+  }
+}

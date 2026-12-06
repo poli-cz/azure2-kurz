@@ -43,7 +43,7 @@ for fc in "pr|pull_request" "main|ref:refs/heads/main" "production|environment:p
     --audiences api://AzureADTokenExchange -o none
 done
 
-# 3. Role: Contributor na předplatné (Bicep nasazuje na úrovni předplatného), ve sdíleném předplatném jen na vaši RG
+# 3. Role: Contributor na předplatné (Terraform zakládá resource groups), ve sdíleném předplatném jen na vaši RG
 SCOPE="/subscriptions/$SUB"; [ -n "$SHARED_RG" ] && SCOPE="/subscriptions/$SUB/resourceGroups/$SHARED_RG"
 az role assignment create --assignee-object-id "$PRINCIPAL_ID" --assignee-principal-type ServicePrincipal \
   --role Contributor --scope "$SCOPE" -o none

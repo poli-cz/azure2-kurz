@@ -2,7 +2,7 @@
 suffix      = "s01"
 location    = "westeurope"
 owner_email = "platforma@acmesoft.example"
-environment = "dev" # Terraform varianta nasazuje dev, aby se nepletla s Bicep (prod) ve stejném předplatném
+environment = "prod"
 
 # Sdílené předplatné: název vaší resource group, jinak nechte prázdné
 single_resource_group = ""

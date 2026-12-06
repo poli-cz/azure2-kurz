@@ -11,9 +11,22 @@ KOREN="$(cd "$(dirname "$0")/../.." && pwd)"
 if [ -z "${LAB_EMAIL:-}" ]; then echo "Chybí e-mail: LAB_EMAIL=vas.email@example.com bash $0 $SUF" >&2; exit 2; fi
 UCET=$(az account show --query user.name -o tsv)
 
-echo "1/2 action group, alert a processing rules v $RG (alert hlídá účet $UCET)"
-az deployment group create -g "$RG" -n "lab07-$SUF" -f "$KOREN/observability/bicep/main.bicep" \
-  -p suffix="$SUF" emailAddress="$LAB_EMAIL" workspaceName="$WS" callerPrefix="$UCET" -o none || { echo "Nasazení selhalo, existuje workspace $WS?" >&2; exit 1; }
+echo "1/2 action group, alert a okno údržby v $RG (alert hlídá účet $UCET), stejné příkazy jako kroky 1 až 3 zadání"
+WS_ID=$(az monitor log-analytics workspace show -g "$RG" -n "$WS" --query id -o tsv) || { echo "Workspace $WS v $RG neexistuje" >&2; exit 1; }
+az extension add -n scheduled-query --only-show-errors
+az extension add -n alertsmanagement --only-show-errors
+AG_ID=$(az monitor action-group create -g "$RG" -n "ag-ops-$SUF" --short-name "ops-$SUF" \
+  --action email oncall "$LAB_EMAIL" usecommonalertschema --query id -o tsv) || exit 1
+KQL=$(grep -v '^//' "$KOREN/kql/07-alert-delete.kql" | sed "s/student01@/${UCET%%@*}@/" | tr '\n' ' ')
+az monitor scheduled-query create -g "$RG" -n "alr-delete-$SUF" --scopes "$WS_ID" \
+  --condition "count 'Q1' > 0" --condition-query Q1="$KQL" \
+  --window-size 30m --evaluation-frequency 5m \
+  --severity 3 --auto-mitigate false --action-groups "$AG_ID" -o none || exit 1
+OD=$(date -u -d '+35 min' '+%Y-%m-%d %H:%M:%S'); DO=$(date -u -d '+3 hours' '+%Y-%m-%d %H:%M:%S')
+az monitor alert-processing-rule create -g "$RG" -n "apr-udrzba-$SUF" \
+  --scopes "$(az group show -n "$RG" --query id -o tsv)" --rule-type RemoveAllActionGroups \
+  --filter-alert-rule-name Equals "alr-delete-$SUF" \
+  --schedule-start-datetime "$OD" --schedule-end-datetime "$DO" --schedule-time-zone UTC -o none || exit 1
 
 echo "2/2 první test, založení a smazání rg-test-$SUF"
 az group create -n "rg-test-$SUF" -l westeurope -o none \

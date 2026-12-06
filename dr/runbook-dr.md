@@ -55,8 +55,8 @@ Rozhodnutí zapište do incidentu s časem. Od tohoto okamžiku běží čas pro
 | 4.4 | E-shop | škálování App Service plan v North Europe na produkční počet instancí | počet instancí, health check zelený | 10 min |
 | 4.5 | Platforma | Front Door: origin West Europe **Disabled** (nebo jen ověřit automatické přepnutí) | provoz jde do North Europe | 5 min |
 | 4.6 | Platforma | DNS a connection stringy, které nejdou přes listener nebo Front Door | `<seznam záznamů>` | 10 min |
-| 4.7 | ERP | po recovery planu nasaďte z Bicepu rozhraní pro e-shop `app-erp-api` v North Europe | e-shop přečte stav skladu | 20 min |
-| 4.8 | E-shop | až po zkušební objednávce nasaďte z Bicepu čtyři VM vyhledávání zboží | hledání vrací výsledky, do té doby katalog běží bez něj | 60 min |
+| 4.7 | ERP | po recovery planu nasaďte z Terraformu rozhraní pro e-shop `app-erp-api` v North Europe | e-shop přečte stav skladu | 20 min |
+| 4.8 | E-shop | až po zkušební objednávce nasaďte z Terraformu čtyři VM vyhledávání zboží | hledání vrací výsledky, do té doby katalog běží bez něj | 60 min |
 
 ## 5. Ověření
 

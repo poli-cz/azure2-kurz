@@ -6,6 +6,7 @@
 #
 # Pojistky skriptu: maže jen objekty vyjmenované níže podle přesného názvu s vaší příponou. Skupiny AZ2-sXX, AZ2
 # ani pravidla lektora (az2-pojistka, az2-regiony) v něm nejsou. Předplatné nikdy neruší, jen ho vrátí do AZ2-sXX.
+# Maže přes az podle názvu (stejně objekty z kroků az, z Terraformu i naklikané v portálu); u varianty Terraform smaže na konci i místní stav.
 . "$(dirname "$0")/../lib/lab.sh"
 
 JEN_TESTY=0; PARAM=()
@@ -49,7 +50,7 @@ smaz_mg() {
   if [ "$LAB_PROVEST" -eq 0 ]; then smaz "management group $mg" az account management-group delete --name "$mg"; return 0; fi
   printf 'MAŽU   management group %s\n' "$mg"
   for i in 1 2 3 4 5; do
-    if az account management-group delete --name "$mg" --only-show-errors; then return 0; fi
+    if az account management-group delete --name "$mg" --only-show-errors -o none; then return 0; fi
     info "pokus $i nevyšel, hierarchie se po přesunu propisuje se zpožděním, zkusím to za 20 s"; sleep 20
   done
   chyba "management group $mg se nepodařilo smazat" "spusťte úklid znovu za 30 minut, do té doby platí mezipaměť hierarchie"
@@ -77,7 +78,7 @@ if [ "$(az group exists -n "$RG_TEST")" = "true" ]; then
 fi
 for rg in "$RG_TEST" "rg-ws1-notag-weu-$SUF" "rg-ws1-old-weu-$SUF" "rg-ws1-us-$SUF"; do smaz_rg "$rg"; done
 if [ -n "$(az policy remediation show --name "rem-costcenter-$SUF" --query name -o tsv 2>/dev/null)" ]; then
-  smaz "záznam nápravy rem-costcenter-$SUF" az policy remediation delete --name "rem-costcenter-$SUF"
+  smaz "záznam nápravy rem-costcenter-$SUF" az policy remediation delete --name "rem-costcenter-$SUF" -o none
 fi
 if [ "$JEN_TESTY" -eq 1 ]; then
   info "hierarchie a pravidla zůstávají, další cvičení na ně navazují"; uklid_souhrn; exit 0
@@ -109,13 +110,20 @@ smaz_prirazeni corp-deny-pip "$MGP/$P-corp"
 smaz_prirazeni acme-baseline "$MGP/$ROOT"
 smaz_definice "" --management-group "$ROOT"
 
-echo "5) historie nasazení a management groups od nejnižší úrovně"
-for r in "$P-corp|ws1-corp-$SUF" "$ROOT|ws1-policies-$SUF" "$ROOT|ws1-mg-$SUF" "$ROOT|ws1-hierarchy-$SUF"; do
-  if [ -n "$(az deployment mg show --management-group-id "${r%%|*}" --name "${r##*|}" --query name -o tsv 2>/dev/null)" ]; then
-    smaz "záznam nasazení ${r##*|}" az deployment mg delete --management-group-id "${r%%|*}" --name "${r##*|}"
-  fi
-done
+echo "5) management groups od nejnižší úrovně"
 for c in corp online landingzones platform sandbox decommissioned; do smaz_mg "$c"; done
+
+echo "6) místní stav Terraformu z varianty Policy as Code (landing-zone/hierarchie, pravidla)"
+KOD="$(cd "$(dirname "$0")/../../landing-zone" && pwd)"
+for d in hierarchie pravidla; do
+  for f in "$KOD/$d"/terraform.tfstate "$KOD/$d"/terraform.tfstate.backup "$KOD/$d"/ws1.tfplan; do
+    if [ -f "$f" ]; then
+      if [ "$LAB_PROVEST" -eq 1 ] && [ "$LAB_CHYB" -eq 0 ]; then printf 'MAŽU   %s\n' "${f#$KOD/}"; rm -f "$f"
+      elif [ "$LAB_PROVEST" -eq 1 ]; then info "${f#$KOD/} nechávám, úklid v Azure neskončil bez chyb"
+      else printf 'SMAZAL BYCH  %s\n' "${f#$KOD/}"; fi
+    fi
+  done
+done
 
 uklid_souhrn
 [ "$LAB_CHYB" -eq 0 ]

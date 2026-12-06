@@ -1,0 +1,44 @@
+{
+  "properties": {
+    "displayName": "AZ2 – tag a komentář k incidentu NSG",
+    "order": 1,
+    "triggeringLogic": {
+      "isEnabled": true,
+      "triggersOn": "Incidents",
+      "triggersWhen": "Created",
+      "conditions": [
+        {
+          "conditionType": "Property",
+          "conditionProperties": {
+            "propertyName": "IncidentRelatedAnalyticRuleIds",
+            "operator": "Contains",
+            "propertyValues": [
+              "/subscriptions/__SUB__/resourceGroups/rg-sentinel-__SUF__/providers/Microsoft.OperationalInsights/workspaces/law-sentinel-__SUF__/providers/Microsoft.SecurityInsights/alertRules/bf168646-78f8-45da-ba9c-58a14704456e"
+            ]
+          }
+        }
+      ]
+    },
+    "actions": [
+      {
+        "order": 1,
+        "actionType": "ModifyProperties",
+        "actionConfiguration": {
+          "labels": [
+            {
+              "labelName": "az2-nsg-mgmt-port"
+            }
+          ]
+        }
+      },
+      {
+        "order": 2,
+        "actionType": "RunPlaybook",
+        "actionConfiguration": {
+          "logicAppResourceId": "/subscriptions/__SUB__/resourceGroups/rg-sentinel-__SUF__/providers/Microsoft.Logic/workflows/logic-az2-incident-comment-__SUF__",
+          "tenantId": "__TENANT__"
+        }
+      }
+    ]
+  }
+}

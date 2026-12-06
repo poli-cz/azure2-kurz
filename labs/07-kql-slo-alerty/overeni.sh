@@ -27,25 +27,25 @@ fi
 echo "-- SLI a error budget"
 if [ -n "$WSID" ]; then
   KQL=$(cat "$KOREN/observability/slo-sli-errorbudget.kql")
-  over_rovno "dotaz SLI vrátí 99.97" "$(dotaz "$KQL" "tables[0].rows[0][2]")" "99.97" "spusťte v Logs nezměněný observability/slo-sli-errorbudget.kql"
+  over_rovno "dotaz SLI vrátí 99.97" "$(dotaz "$KQL" "tables[0].rows[0][2]")" "99.97" "krok 9, spusťte nezměněný observability/slo-sli-errorbudget.kql"
   SPOTREBA=$(dotaz "$KQL" "tables[0].rows[0][4]")
-  over_rovno "spotřeba error budgetu je 60 %" "${SPOTREBA%.0}" "60" "spusťte v Logs nezměněný observability/slo-sli-errorbudget.kql"
+  over_rovno "spotřeba error budgetu je 60 %" "${SPOTREBA%.0}" "60" "krok 9, spusťte nezměněný observability/slo-sli-errorbudget.kql"
 fi
 
 echo "-- Action group a alert"
 MAIL=$(az monitor action-group show -g "$RG" -n "ag-ops-$SUF" --query "emailReceivers[0].emailAddress" -o tsv 2>/dev/null)
-over_neprazdne "action group ag-ops-$SUF má e-mailového příjemce" "$MAIL" "krok 1 zadání, typ oznámení Email/SMS message/Push/Voice"
+over_neprazdne "action group ag-ops-$SUF má e-mailového příjemce" "$MAIL" "krok 1 zadání, az monitor action-group create s --action email"
 PRAVIDLO="$ARM/Microsoft.Insights/scheduledQueryRules/alr-delete-$SUF?api-version=2023-12-01"
 over_rovno "alert alr-delete-$SUF je zapnutý" "$(az rest --method get --url "$PRAVIDLO" --query properties.enabled -o tsv 2>/dev/null)" "true" "krok 2 zadání"
 A=$(az rest --method get --url "$PRAVIDLO" --query "length(properties.actions.actionGroups[?contains(@, 'ag-ops-$SUF')])" -o tsv 2>/dev/null)
-over_aspon "alert volá action group ag-ops-$SUF" "$A" 1 "v pravidle záložka Actions, Select action groups"
+over_aspon "alert volá action group ag-ops-$SUF" "$A" 1 "krok 2 zadání, parametr --action-groups ag-ops-$SUF"
 OKNO=$(az rest --method get --url "$PRAVIDLO" --query properties.windowSize -o tsv 2>/dev/null)
-over_rovno "alert hledá v posledních 30 minutách" "$OKNO" "PT30M" "Aggregation granularity nastavte na 30 minutes, Activity log se zpožďuje až o 20 minut"
+over_rovno "alert hledá v posledních 30 minutách" "$OKNO" "PT30M" "krok 2 zadání, --window-size 30m, Activity log se zpožďuje až o 20 minut"
 
 echo "-- Alert processing rule"
 APR="$ARM/Microsoft.AlertsManagement/actionRules/apr-udrzba-$SUF?api-version=2021-08-08"
 over_rovno "apr-udrzba-$SUF je zapnutá" "$(az rest --method get --url "$APR" --query properties.enabled -o tsv 2>/dev/null)" "true" "krok 3 zadání"
-over_rovno "apr-udrzba-$SUF odebírá action groups" "$(az rest --method get --url "$APR" --query "properties.actions[0].actionType" -o tsv 2>/dev/null)" "RemoveAllActionGroups" "v Rule settings vyberte Suppress notifications"
+over_rovno "apr-udrzba-$SUF odebírá action groups" "$(az rest --method get --url "$APR" --query "properties.actions[0].actionType" -o tsv 2>/dev/null)" "RemoveAllActionGroups" "krok 3 zadání, --rule-type RemoveAllActionGroups"
 OD=$(az rest --method get --url "$APR" --query properties.schedule.effectiveFrom -o tsv 2>/dev/null)
 if [ -n "$OD" ]; then info "okno údržby začíná $OD ($(az rest --method get --url "$APR" --query properties.schedule.timeZone -o tsv 2>/dev/null))"; fi
 

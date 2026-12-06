@@ -2,6 +2,8 @@
 
 Kapitola Bezpečnost a compliance, 20 minut. Pracujete jen s bezplatnou vrstvou **Foundational CSPM**, náklad je do **1 Kč** za zdroje z přípravy.
 
+Všechny kroky jsou příkazy az pro Cloud Shell (Bash), portál slouží jen ke kontrole efektu. Mini-lab jen čte, nic nemění.
+
 ## Výchozí stav
 
 - Předplatné `AZURE-TRAIN-XX` (dále příklad pro účastníka 01, tedy `AZURE-TRAIN-01` a přípona `-s01`) se zdroji v `rg-defender-s01` (storage account, Key Vault a VNet se subnetem bez NSG). Zdroje prvního dne už smazal úklid, proto je na konci dne 1 zakládá skript z oddílu Příprava.
@@ -13,7 +15,16 @@ Kapitola Bezpečnost a compliance, 20 minut. Pracujete jen s bezplatnou vrstvou 
 - Role **Reader** nebo vyšší na předplatném (máte Owner).
 - Registrovaný provider `Microsoft.Security`. Registruje ho lektor den předem, protože první hodnocení a secure score se po registraci objeví až za několik hodin, někdy za celý den. Ověříte ho příkazem `az provider show -n Microsoft.Security --query registrationState -o tsv`.
 - Kvóta vCPU není potřeba, cvičení nezakládá žádnou VM.
-- V Cloud Shellu nastavte `SUF=s01` (vaše číslo) a vyberte předplatné příkazem `az account set --subscription "AZURE-TRAIN-01"`.
+- V Cloud Shellu nastavte proměnné, všechny příkazy je používají. První řádek načte společné proměnné, přepne `az` na
+  vaše předplatné a přejde do kořene repa (po každém otevření Cloud Shellu znovu):
+
+  ```bash
+  source ~/azure2-kurz/labs/promenne.sh s01
+  SEC=/subscriptions/$SUB_ID/providers/Microsoft.Security   # REST API Defender for Cloud na předplatném
+  ```
+
+- Tvar výstupu je u `az rest` daný REST API Defender for Cloud (Microsoft Learn), proto ho mini-lab používá místo
+  `az security …` tam, kde vybírá sloupce. Stejné dotazy používá `overeni.sh`.
 
 ## Příprava (konec prvního dne)
 
@@ -25,62 +36,122 @@ bash labs/04-defender/priprava.sh $SUF
 
 ## Cíl
 
-Najít tři nejdůležitější bezpečnostní nálezy svého předplatného, pochopit jejich nápravu a ověřit stav i bez portálu dotazem v Azure Resource Graph.
+Najít tři nejdůležitější bezpečnostní nálezy svého předplatného, pochopit jejich nápravu a doložit stav příkazy z Cloud Shellu. Portál použijete jen ke kontrole, že vidíte totéž.
 
 ## Časový plán
 
 | Čas | Co |
 |---|---|
-| 5 min | Overview, secure score, Environment settings |
-| 7 min | Recommendations, tři nálezy s nejvíc body |
-| 4 min | Regulatory compliance a Microsoft cloud security benchmark |
-| 4 min | dotaz v Azure Resource Graph z Cloud Shellu |
+| 4 min | 1 secure score, 2 plány Defender |
+| 7 min | 3 nezdravá doporučení z Azure Resource Graph |
+| 5 min | 4 popis a náprava tří nálezů |
+| 4 min | 5 kontroly Microsoft cloud security benchmark a kontrola v portálu |
 
-## Kroky v portálu
+## Krok 1: secure score
 
-1. Do vyhledávání v portálu napište **Microsoft Defender for Cloud** a otevřete **Overview**. Zapište si **Secure score** svého předplatného (v horní liště zvolte filtr předplatného `AZURE-TRAIN-01`).
-2. V levém menu **Management › Environment settings**, rozbalte strom až k předplatnému `AZURE-TRAIN-01` a otevřete ho. Na stránce **Defender plans** ověřte:
-   - **Foundational CSPM** je **On** (nejde vypnout),
-   - placené plány (Defender CSPM, Servers, Storage, Databases, Key Vault, Resource Manager…) jsou **Off**.
-   Nic neměňte a stránku zavřete bez uložení.
-3. V levém menu **General › Recommendations**. Filtr **Subscription** nastavte na své předplatné. Seřaďte podle **Risk level** (nebo podle **Max score**, pokud ho vidíte). Otevřete tři nálezy s nejvyšší prioritou a u každého si přečtěte:
-   - **Description** (proč na tom záleží),
-   - **Remediation steps** (jak to opravit),
-   - **Affected resources** (které vaše zdroje to jsou).
-4. V levém menu **Cloud Security › Regulatory compliance**. Vyberte **Microsoft cloud security benchmark** a najděte doménu s nejvíc nezdravými kontrolami (například Network Security nebo Data Protection). Rozbalte jednu kontrolu a podívejte se, kterým politikám Azure Policy odpovídá.
-5. Otevřete **Cloud Shell** (Bash) a spusťte dotaz z repa:
+```bash
+az rest --method get --url "$SEC/secureScores/ascScore?api-version=2020-01-01" --query "properties.score" -o table
+```
 
-   ```bash
-   cd ~/azure2-kurz   # repo naklonované podle labs/00-priprava.md
-   az graph query --first 20 -q "$(grep -v '^//' sentinel/kql/dfc-recommendations.kql)" -o table
-   ```
+1. `ascScore` je souhrnné skóre předplatného, sloupce `Current`, `Max` a `Percentage` (podíl z 1).
+2. Totéž vrátí `az security secure-scores show -n ascScore`, jen s celým JSON.
 
-   Při prvním spuštění se může doinstalovat rozšíření `resource-graph`, potvrďte `Y`. Výstup vypadá takto, názvy a počty budete mít vlastní:
+Zapište si skóre. V portálu uvidíte: **Microsoft Defender for Cloud › Overview**, Secure score stejného předplatného.
 
-   ```text
-   Name                                                              Sev     Zdroje
-   ----------------------------------------------------------------  ------  --------
-   Storage accounts should prevent shared key access                 Medium  2
-   Subnets should be associated with a network security group        Low     2
-   ```
+## Krok 2: plány Defender
 
-   Bez rozšíření pošle stejný dotaz `az rest`:
+```bash
+az rest --method get --url "$SEC/pricings?api-version=2024-01-01" \
+  --query "value[].{plan:name, uroven:properties.pricingTier}" -o table
+```
 
-   ```bash
-   SUB_ID=$(az account show --query id -o tsv)
-   DOTAZ=$(grep -v '^//' sentinel/kql/dfc-recommendations.kql | tr '\n' ' ')
-   az rest --method post --url "/providers/Microsoft.ResourceGraph/resources?api-version=2021-03-01" \
-     --body "{\"subscriptions\":[\"$SUB_ID\"],\"query\":\"$DOTAZ\"}" --query "data[].[sev, zdroje, name]" -o table
-   ```
+1. Každý řádek je jeden plán (VirtualMachines, StorageAccounts, KeyVaults, CloudPosture …).
+2. Úroveň `Free` znamená vypnutý placený plán, `Standard` zapnutý. V tréninku musí být všechny placené plány `Free`.
+   Výjimkou jsou `FoundationalCspm` a `Discovery`: jsou bezplatné a mají vždy úroveň `Standard`.
 
-**Ve sdíleném předplatném** (záložní varianta, `AZURE-TRAIN-01` pro více účastníků) filtrujte v portálu svou resource group a do dotazu přidejte před `summarize` řádek `| where id contains 'rg-vase-skupina-s01'` s názvem své resource group.
+Nic neměňte. Plán by zapnul příkaz `az security pricing create -n <plán> --tier standard`, ten ukazuje jen lektor.
+V portálu uvidíte: **Defender for Cloud › Environment settings › vaše předplatné › Defender plans**, placené plány **Off**.
+
+## Krok 3: nezdravá doporučení
+
+```bash
+az graph query --first 20 -q "$(grep -v '^//' sentinel/kql/dfc-recommendations.kql)" --query data -o table
+```
+
+1. Azure Resource Graph prohledá tabulku `securityresources` a nechá jen nezdravá posouzení (`Unhealthy`).
+2. Výsledek sečte podle názvu doporučení a závažnosti, nejčastější nález je nahoře.
+3. `--query data` vybere z odpovědi řádky. Bez něj vypíše `-o table` jen jejich počet (`Count`, `Total_records`).
+
+Při prvním spuštění se může doinstalovat rozšíření `resource-graph`, potvrďte `Y`. Výstup vypadá takto, názvy a počty
+budete mít vlastní:
+
+```text
+Name                                                              Sev     Zdroje
+----------------------------------------------------------------  ------  --------
+Storage accounts should prevent shared key access                 Medium  2
+Subnets should be associated with a network security group        Low     2
+```
+
+Bez rozšíření pošle stejný dotaz `az rest`:
+
+```bash
+DOTAZ=$(grep -v '^//' sentinel/kql/dfc-recommendations.kql | tr '\n' ' ')
+az rest --method post --url "/providers/Microsoft.ResourceGraph/resources?api-version=2021-03-01" \
+  --body "{\"subscriptions\":[\"$SUB_ID\"],\"query\":\"$DOTAZ\"}" --query "data[].[sev, zdroje, name]" -o table
+```
+
+Vyberte tři nálezy s nejvyšší závažností (High, pak Medium).
+
+## Krok 4: popis a náprava tří nálezů
+
+Pro každý ze tří nálezů nastavte jeho název a spusťte dva příkazy:
+
+```bash
+NAZEV="Subnets should be associated with a network security group"   # název z kroku 3
+az rest --method get --url "/providers/Microsoft.Security/assessmentMetadata?api-version=2020-01-01" \
+  --query "value[?properties.displayName=='$NAZEV'].{popis:properties.description, naprava:properties.remediationDescription}" -o yamlc
+az rest --method get --url "$SEC/assessments?api-version=2020-01-01" \
+  --query "value[?properties.displayName=='$NAZEV' && properties.status.code=='Unhealthy'].properties.resourceDetails.Id" -o tsv
+```
+
+1. Metadata doporučení (katalog Microsoft cloud security benchmark), `popis` říká, proč na tom záleží, `naprava` jak to opravit.
+2. Posouzení na vašem předplatném, vypíše ID zdrojů, které doporučení nesplňují. Pole `Id` má v tomto API velké I,
+   s malým by dotaz nevrátil nic.
+
+Zapište si u každého nálezu popis, nápravu a dotčené zdroje. V portálu uvidíte: **Defender for Cloud › Recommendations**,
+stejné doporučení s částmi **Description**, **Remediation steps** a **Affected resources**.
+
+## Krok 5: Microsoft cloud security benchmark v Azure Policy
+
+Stránka a API **Regulatory compliance** potřebují placený plán Defender, bez něj `az rest` na
+`regulatoryComplianceStandards` vrátí chybu „Subscription with no standard pricing bundle“. Stejná norma ale na vašem
+předplatném běží jako přiřazení Azure Policy `SecurityCenterBuiltIn` (ASC Default), které Defender for Cloud přidává sám
+a zdarma. Její kontroly jsou skupiny politik:
+
+```bash
+az policy state summarize --policy-assignment SecurityCenterBuiltIn \
+  --query "policyAssignments[0].policyGroups[?results.nonCompliantResources > \`0\`].{kontrola:policyGroupName, zdroje:results.nonCompliantResources}" -o table
+KONTROLA=ns-2                     # konec názvu kontroly z prvního sloupce, například ns-2
+az policy state list --policy-assignment SecurityCenterBuiltIn --filter "complianceState eq 'NonCompliant'" \
+  --query "[?contains(join(',', policyDefinitionGroupNames), '$KONTROLA')].{pravidlo:policyDefinitionReferenceId, zdroj:resourceId}" -o table
+```
+
+1. Kontroly normy (například `azure_security_benchmark_v3.0_ns-2`, Network Security), které mají aspoň jeden zdroj
+   v nesouladu, a počet takových zdrojů. Najděte doménu s nejvíc nálezy (NS síť, DP ochrana dat, IM identita, LT logy).
+2. Pravidla vybrané kontroly a zdroje, které je nesplňují. Uvidíte i storage account a Key Vault z
+   `rg-acmesoft-dev-weu-s01`, tedy AcmeSoft z AZURE1.
+
+V portálu uvidíte: **Policy › Compliance › ASC Default (subscription: …)**, záložka **Controls** se stejnými kontrolami.
+Stránka **Defender for Cloud › Regulatory compliance** potřebuje placený plán, ten nezapínejte.
+
+**Ve sdíleném předplatném** (záložní varianta, `AZURE-TRAIN-01` pro více účastníků) přidejte do dotazu z kroku 3 před `summarize` řádek `| where id contains 'rg-vase-skupina-s01'` s názvem své resource group a v kroku 4 berte jen zdroje své resource group.
 
 ## Hotovo, když
 
-- máte zapsané secure score a tři nálezy s postupem nápravy,
+- máte zapsané secure score a tři nálezy s popisem, nápravou a dotčenými zdroji,
 - dotaz v Cloud Shellu vrátí tabulku nezdravých doporučení (sloupce `name`, `sev`, `zdroje`) a rozdíl proti počtu
-  v portálu umíte vysvětlit,
-- na stránce **Defender plans** jsou placené plány ve stavu **Off**.
+  v portálu **Recommendations** umíte vysvětlit,
+- v portálu na stránce **Defender plans** jsou placené plány ve stavu **Off**, stejně jako v kroku 2.
 
 Kontrola skriptem, který jen čte:
 
@@ -91,9 +162,10 @@ bash labs/04-defender/overeni.sh $SUF
 ## Pasti
 
 - Nový zdroj se v doporučeních objeví až po několika hodinách a secure score se přepočítává zhruba každých osm hodin. Příprava proto běží den předem a nečekejte, že se skóre po opravě změní hned.
-- Tlačítko **Fix** u doporučení skutečně mění zdroj. V mini-labu ho nepoužívejte, opravy patří do kódu nebo do politiky (Workshop 1).
+- Tlačítko **Fix** u doporučení v portálu skutečně mění zdroj. V mini-labu ho nepoužívejte, opravy patří do kódu nebo do politiky (Workshop 1).
 - **Secure score je prázdné nebo „Not applicable“.** Předplatné je nové nebo v něm neběžela příprava. Pracujte s doporučeními na úrovni předplatného (například kontakt pro bezpečnostní výstrahy), nebo s tabulkou v řešení.
-- **Nevidíte své předplatné.** V nastavení portálu (ozubené kolo › Directories + subscriptions) je zapnutý filtr předplatných.
+- **Příkazy vrací prázdný výsledek.** Ověřte `az account show -o table`, jste nejspíš v jiném předplatném. V portálu zkontrolujte filtr předplatných (ozubené kolo › Directories + subscriptions).
+- **Krok 4 nic nevypíše.** Název v `NAZEV` musí přesně odpovídat sloupci `Name` z kroku 3, včetně velkých písmen.
 - Do secure score se počítají jen obecně dostupná doporučení z MCSB, doporučení v preview ne.
 
 ## Úklid
@@ -118,7 +190,7 @@ Typické nálezy tréninkového předplatného:
 
 Proč se počty v portálu a v dotazu liší: portál zobrazuje doporučení seskupená a podle filtrů, Resource Graph vrací každé posouzení zvlášť. Rozdíl dělají i posouzení, která po vytvoření zdroje ještě nedoběhla.
 
-Dotaz z kroku 5 (`sentinel/kql/dfc-recommendations.kql`):
+Dotaz z kroku 3 (`sentinel/kql/dfc-recommendations.kql`):
 
 ```kusto
 securityresources

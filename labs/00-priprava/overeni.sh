@@ -20,7 +20,7 @@ over_neprazdne "máte na $MG roli Owner s podmínkou" \
   "$(az role assignment list --assignee "$UCET" --scope "/providers/Microsoft.Management/managementGroups/$MG" \
       --query "[?roleDefinitionName=='Owner' && condition!=null] | [0].id" -o tsv 2>/dev/null)" \
   "roli přiděluje lektor"
-for nastroj in git terraform; do
+for nastroj in az git terraform; do
   over_neprazdne "nástroj $nastroj je k dispozici" "$(command -v "$nastroj")" "použijte Cloud Shell v režimu Bash"
 done
 lab_souhrn

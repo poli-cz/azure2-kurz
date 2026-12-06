@@ -23,5 +23,6 @@ if [ -n "$(az monitor action-group list -g "$RG" --query "[?name=='ag-ops-$SUF']
 else info "action group ag-ops-$SUF neexistuje, není co mazat"; fi
 smaz_rg "rg-test-$SUF"
 info "workspace v $RG zůstává, patří Workshopu 2"
+info "pokud jste zkoušeli i observability/terraform, jeho lokální stav (terraform.tfstate) je po úklidu neplatný, smažte ho"
 
 uklid_souhrn

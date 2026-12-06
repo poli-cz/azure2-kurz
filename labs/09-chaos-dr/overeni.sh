@@ -14,7 +14,7 @@ over_rovno "provider Microsoft.Chaos je zaregistrovaný" "$(az provider show -n 
 NSG_ID=$(az network nsg show -g "$RG" -n "$NSG" --query id -o tsv 2>/dev/null)
 over_neprazdne "NSG $NSG existuje" "$NSG_ID" "krok 1 zadání"
 over_aspon "NSG je přiřazená k subnetu" "$(az network nsg show -g "$RG" -n "$NSG" --query "length(subnets || \`[]\`)" -o tsv 2>/dev/null)" 1 "krok 1 zadání, parametr --network-security-group"
-over_aspon "NSG je zapnutá jako target se schopností NSG Security Rule" "$(cti "$TARGET/capabilities?$API" "length(value[?starts_with(name, 'SecurityRule')])")" 1 "krok 2 zadání, Targets › Enable service-direct targets"
+over_aspon "NSG je zapnutá jako target se schopností NSG Security Rule" "$(cti "$TARGET/capabilities?$API" "length(value[?starts_with(name, 'SecurityRule')])")" 1 "krok 2 zadání, az rest PUT na target a capability"
 
 echo "-- Experiment a jeho oprávnění"
 PID=$(cti "$EXP?$API" "identity.principalId")
@@ -30,9 +30,9 @@ case "$(printf '%s' "$STAV" | tr '[:upper:]' '[:lower:]')" in
   success|succeeded|completed)
     ok "poslední běh skončil úspěšně ($STAV)"
     over_rovno "pravidlo po skončení běhu zmizelo" "${PRAVIDLO:-pryč}" "pryč" "počkejte minutu a pusťte skript znovu" ;;
-  "") chyba "experiment ještě neběžel" "krok 5 zadání, tlačítko Start" ;;
+  "") chyba "experiment ještě neběžel" "krok 5 zadání, az rest POST na $EXP/start" ;;
   failed|error|cancelled|canceled)
-    chyba "poslední běh skončil stavem $STAV" "History › Details › porucha ukáže důvod. Nejčastěji se ještě nepropsala role, za 5 minut spusťte znovu" ;;
+    chyba "poslední běh skončil stavem $STAV" "v portálu History › Details ukáže důvod. Nejčastěji se ještě nepropsala role, za 5 minut spusťte znovu" ;;
   *) info "experiment právě běží (stav $STAV)"
     over_neprazdne "porucha působí, v NSG je odchozí pravidlo Deny${PRAVIDLO:+ ($PRAVIDLO)}" "$PRAVIDLO" "pravidlo se objeví asi minutu po startu, pusťte skript znovu" ;;
 esac

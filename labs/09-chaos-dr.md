@@ -26,9 +26,10 @@ Nezaregistrovaný provider zapnete příkazem `az provider register -n Microsoft
 
 ## Cíl
 
-AcmeSoft chce ověřit hypotézu, jak se aplikace zachová, když přestane fungovat DNS. Postavíte levný cíl (VNet s NSG),
-povolíte na něm Chaos Studio a spustíte **experiment**, který na 10 minut přidá do NSG pravidlo blokující výchozí DNS
-Azure. Doložíte poruchu i automatický návrat. Během běhu papírově spočítáte, zda e-shop po výpadku West Europe stihne
+AcmeSoft chce ověřit hypotézu, jak se aplikace zachová, když přestane fungovat DNS. Sítě AcmeSoft se ptají DNS
+resolveru v hubu (Private DNS Resolver, příchozí adresa `10.0.1.4`). Postavíte levný cíl (VNet s NSG, která tento
+resolver používá), povolíte na něm Chaos Studio a spustíte **experiment**, který na 10 minut přidá do NSG pravidlo
+blokující dotazy na resolver. Doložíte poruchu i automatický návrat. Během běhu papírově spočítáte, zda e-shop po výpadku West Europe stihne
 RTO 1 h a RPO 5 min.
 
 **Proč klasický experiment.** Chaos Studio má dva modely a oba jsou dostupné. Novější **Workspaces** nabízí hotové
@@ -40,7 +41,7 @@ vyzkoušet v části C.
 
 | Minuty | Co děláte |
 |---|---|
-| 0–5 | Kroky 1 a 2: cíl z Cloud Shellu a povolení Chaos Studia na NSG |
+| 0–5 | Kroky 1 a 2: cíl a povolení Chaos Studia na NSG, vše příkazy az |
 | 5–13 | Kroky 3 a 4: experiment, porucha a role identity |
 | 13–15 | Krok 5: hypotéza a start |
 | 15–25 | Krok 6: pozorování NSG a mezitím část B, papírový výpočet |
@@ -48,141 +49,130 @@ vyzkoušet v části C.
 
 ## Část A – Chaos Studio
 
-### Krok 1. Levný cíl
+Všechny kroky jsou příkazy pro Cloud Shell (Bash). Portál otevřete jen na kontrolu, co příkaz udělal.
 
-V Cloud Shellu (Bash):
+### Krok 1. Proměnné a levný cíl
 
 ```bash
-az account set --subscription "AZURE-TRAIN-01"      # vaše číslo
-SUF=s01                                             # vaše přípona
-az group create -n rg-chaos-$SUF -l westeurope --tags CostCenter=CC-PLATFORM Owner=platform@acmesoft.example \
-  Environment=sandbox Application=internal DataClass=internal
-az network nsg create -g rg-chaos-$SUF -n nsg-app-$SUF -l westeurope
-az network vnet create -g rg-chaos-$SUF -n vnet-chaos-$SUF -l westeurope \
-  --address-prefixes 10.50.0.0/24 \
+source ~/azure2-kurz/labs/promenne.sh s01        # SUF, LOC, TAGY, vaše předplatné; po otevření Cloud Shellu znovu
+RG=rg-chaos-$SUF; API="api-version=2024-01-01"
+az group create -n $RG -l $LOC --tags $TAGY
+az network nsg create -g $RG -n nsg-app-$SUF -l $LOC
+az network vnet create -g $RG -n vnet-chaos-$SUF -l $LOC \
+  --address-prefixes 10.50.0.0/24 --dns-servers 10.0.1.4 \
   --subnet-name snet-app --subnet-prefixes 10.50.0.0/26 \
   --network-security-group nsg-app-$SUF
+NSG_ID=$(az network nsg show -g $RG -n nsg-app-$SUF --query id -o tsv)
+RG_ID=$(az group show -n $RG --query id -o tsv)
+T=Microsoft.Chaos/targets/Microsoft-NetworkSecurityGroup; E=Microsoft.Chaos/experiments/exp-dns-$SUF
+TARGET="https://management.azure.com$NSG_ID/providers/$T"
+EXP="https://management.azure.com$RG_ID/providers/$E"
 ```
 
-Poslední příkaz vrátí JSON nové sítě s `"provisioningState": "Succeeded"`.
+Příkaz `az network vnet create` vrátí JSON nové sítě s `"provisioningState": "Succeeded"`. `--dns-servers 10.0.1.4`
+nastaví síti DNS resolver v hubu místo výchozího DNS Azure. Klasické experimenty
+Chaos Studia nemají v az CLI vlastní příkazy (rozšíření `chaos` umí jen Workspaces z části C), proto další kroky volají
+API přes `az rest`. Proměnné `TARGET` a `EXP` jsou adresy targetu a experimentu.
 
 ### Krok 2. Povolení Chaos Studia na NSG
 
 Chaos Studio nesmí zasáhnout zdroj, který jste mu výslovně nepovolili. Povolení se skládá z **targetu** (na který
 zdroj smí působit) a **capability** (jakou poruchu na něm smí vyvolat).
 
-1. Do vyhledávání v portálu napište **Chaos Studio** a vlevo vyberte **Targets**.
-2. Filtr **Resource group** nastavte na `rg-chaos-s01` a zaškrtněte `nsg-app-s01`. Nový zdroj se v seznamu může objevit
-   až za několik minut.
-3. Vyberte **Enable targets** > **Enable service-direct targets** > **Review + Enable** > **Enable**.
+```bash
+az rest --method put --url "$TARGET?$API" --body '{"location":"westeurope","properties":{}}'
+az rest --method put --url "$TARGET/capabilities/SecurityRule-1.0?$API" --body '{"properties":{}}'
+```
+
+V portálu uvidíte **Chaos Studio > Targets** a u `nsg-app-s01` stav **Enabled** (seznam se obnovuje až několik minut).
 
 ### Krok 3. Experiment
 
-1. V Chaos Studiu vyberte **Experiments** > **Create** > **New experiment**.
-2. **Basics**: předplatné `AZURE-TRAIN-01`, **Resource group** `rg-chaos-s01`, **Name** `exp-dns-s01`,
-   **Region** **West Europe**.
-3. **Permissions**: **System-assigned** identita a v oddílu **Experiment permissions** volba
-   **Use Azure built-in roles**. Portál pak identitě experimentu sám přiřadí roli na NSG.
-4. **Experiment designer**: **Add action** > **Add fault**, porucha **NSG Security Rule** (verze 1.0) a hodnoty:
+Experiment popisuje soubor [`labs/09-chaos-dr/experiment.json`](09-chaos-dr/experiment.json). Příkaz do něj doplní
+adresu vašeho targetu a pošle ho do API:
 
-   | Pole | Hodnota | Proč |
-   |---|---|---|
-   | Duration (minutes) | `10` | po deseti minutách se pravidlo samo odstraní |
-   | name | `chaos_dns` | pod tímto názvem pravidlo v NSG najdete |
-   | direction | `Outbound` | dotaz na DNS odchází z VM |
-   | action | `Deny` | provoz se zakáže |
-   | protocol | `Any` | DNS používá UDP i TCP |
-   | priority | `100` | číslo nesmí mít v NSG jiné pravidlo |
-   | sourceAddresses, sourcePortRanges | `*` | zdrojový port dotazu je náhodný |
-   | destinationAddresses | `AzurePlatformDNS` | service tag výchozího DNS Azure |
-   | destinationPortRanges | `53` | port DNS |
+```bash
+cd ~/azure2-kurz
+sed "s|__TARGET__|${TARGET#https://management.azure.com}|" labs/09-chaos-dr/experiment.json > ~/experiment.json
+az rest --method put --url "$EXP?$API" --body @"$HOME/experiment.json"
+```
 
-5. **Next: Target resources**, zaškrtněte `nsg-app-s01` a vyberte **Add**.
-6. **Review + create** > **Create**.
+Hodnoty poruchy v souboru:
+
+| Pole | Hodnota | Proč |
+|---|---|---|
+| duration | `PT10M` | po deseti minutách se pravidlo samo odstraní |
+| name | `chaos_dns` | základ názvu, v NSG pravidlo najdete jako `chaos_dnsFakeRule` |
+| direction | `Outbound` | dotaz na DNS odchází z VM |
+| action | `Deny` | provoz se zakáže |
+| protocol | `Any` | DNS používá UDP i TCP |
+| priority | `100` | číslo nesmí mít v NSG jiné pravidlo |
+| sourceAddresses, sourcePortRanges | `*` | zdrojový port dotazu je náhodný |
+| destinationAddresses | `10.0.1.4` | DNS resolver v hubu, kterého se síť ptá |
+| destinationPortRanges | `53` | port DNS |
+
+V portálu uvidíte **Chaos Studio > Experiments** a `exp-dns-s01` ve West Europe.
 
 ### Krok 4. Role identity experimentu
 
-Experiment neběží pod vaším účtem, pravidlo do NSG zapisuje jeho vlastní identita. Na `nsg-app-s01` otevřete
-**Access control (IAM)** > **Role assignments** a najděte `exp-dns-s01`. Když tam není, přidejte ji přes **Add** >
-**Add role assignment**, role **Network Contributor**, **Managed identity**, `exp-dns-s01`. Role se propisuje několik minut.
+Experiment neběží pod vaším účtem, pravidlo do NSG zapisuje jeho vlastní identita. Dejte jí roli jen na tuto NSG:
+
+```bash
+PRINCIPAL=$(az rest --method get --url "$EXP?$API" --query identity.principalId -o tsv); echo $PRINCIPAL
+az role assignment create --assignee-object-id "$PRINCIPAL" --assignee-principal-type ServicePrincipal \
+  --role "Network Contributor" --scope "$NSG_ID"
+```
+
+Identita vznikne asi půl minuty po založení experimentu. Když `echo` vypíše prázdný řádek a `az role assignment create`
+skončí chybou `usage error: --assignee STRING | --assignee-object-id GUID`, počkejte půl minuty a oba příkazy zopakujte.
+Role se propisuje několik minut. V portálu uvidíte na `nsg-app-s01` v **Access control (IAM) > Role assignments**
+identitu `exp-dns-s01` s rolí Network Contributor.
 
 ### Krok 5. Hypotéza a start
 
 1. Napište si jednu větu, co přesně se stane s aplikací v `snet-app`, když nebude fungovat DNS, a podle jaké metriky
    to poznáte. Bez hypotézy je experiment jen výpadek, který si způsobíte sami.
-2. Na stránce experimentu `exp-dns-s01` vyberte **Start** > **OK**. Stav přejde z **PreProcessingQueued** přes
-   **WaitingToStart** na **Running**.
+2. Spusťte experiment a sledujte stav běhu:
+
+   ```bash
+   az rest --method post --url "$EXP/start?$API"
+   az rest --method get --url "$EXP/executions?$API" --query "value[].properties.status" -o tsv
+   ```
+
+   Stav přejde z `PreProcessing` na `Running` (asi půl minuty). Běžící experiment zastaví
+   `az rest --method post --url "$EXP/cancel?$API"`.
 
 ### Krok 6. Pozorování
 
-Asi minutu po přechodu na **Running** spusťte:
+Asi minutu po přechodu na `Running` spusťte:
 
 ```bash
-az network nsg rule list -g rg-chaos-$SUF --nsg-name nsg-app-$SUF \
+az network nsg rule list -g $RG --nsg-name nsg-app-$SUF \
   --query "[].{nazev:name, smer:direction, akce:access, cil:destinationAddressPrefix, cile:destinationAddressPrefixes}" -o json
 ```
 
-Očekávaný výstup obsahuje pravidlo `chaos_dns`, směr `Outbound`, akci `Deny` a cíl `AzurePlatformDNS`. Totéž vidíte
-v portálu na `nsg-app-s01` > **Outbound security rules**. Zbytek běhu využijte na část B.
+Očekávaný výstup obsahuje pravidlo `chaos_dnsFakeRule` (Chaos Studio přidá k názvu z experimentu koncovku), směr `Outbound`, akci `Deny` a v `cile` adresu `10.0.1.4`. V portálu
+uvidíte totéž na `nsg-app-s01` v **Outbound security rules**. Zbytek běhu využijte na část B.
 
 ### Krok 7. Výsledek běhu
 
 1. Po deseti minutách příkaz z kroku 6 zopakujte, vrátí prázdný seznam `[]`.
-2. Na stránce experimentu vyberte v oddílu **History** u posledního běhu **Details**. Uvidíte stav kroku, větve
-   i poruchy a časy začátku a konce. Snímek stránky je doklad testu pro regulovaného zákazníka.
+2. Stav posledního běhu vypíše příkaz z kroku 5, má být `Success`. V portálu uvidíte na stránce experimentu v oddílu
+   **History** u posledního běhu **Details** se stavem kroku, větve i poruchy a časy. Snímek stránky je doklad testu
+   pro regulovaného zákazníka.
 3. Pusťte kontrolu `bash labs/09-chaos-dr/overeni.sh s01` z kořene repa.
 
-### Alternativa v Cloud Shellu
+### Hotové řešení jedním během
 
-**Bicep** nasadí kroky 1 až 4 najednou a poruchu nespustí:
+Kroky 1 až 4 pustí stejnými příkazy skript, poruchu nespustí (s `START=1` ji po třech minutách spustí):
 
 ```bash
 cd ~/azure2-kurz
 bash labs/09-chaos-dr/nasad.sh s01
 ```
 
-**Bez Bicepu přes `az rest`.** Klasické experimenty nemají v az CLI vlastní příkazy, volá se přímo API:
-
-```bash
-API="api-version=2024-01-01"
-NSG_ID=$(az network nsg show -g rg-chaos-$SUF -n nsg-app-$SUF --query id -o tsv)
-RG_ID=$(az group show -n rg-chaos-$SUF --query id -o tsv)
-TARGET="$NSG_ID/providers/Microsoft.Chaos/targets/Microsoft-NetworkSecurityGroup"
-EXP="$RG_ID/providers/Microsoft.Chaos/experiments/exp-dns-$SUF"
-
-# krok 2: target a capability
-az rest --method put --url "https://management.azure.com$TARGET?$API" --body '{"location":"westeurope","properties":{}}'
-az rest --method put --url "https://management.azure.com$TARGET/capabilities/SecurityRule-1.0?$API" --body '{"properties":{}}'
-
-# krok 3: experiment
-cat > ~/experiment.json <<JSON
-{ "location": "westeurope", "identity": { "type": "SystemAssigned" },
-  "properties": {
-    "selectors": [ { "id": "nsg", "type": "List", "targets": [ { "type": "ChaosTarget", "id": "$TARGET" } ] } ],
-    "steps": [ { "name": "Vypadek DNS", "branches": [ { "name": "NSG", "actions": [ {
-      "type": "continuous", "name": "urn:csci:microsoft:networkSecurityGroup:securityRule/1.0",
-      "selectorId": "nsg", "duration": "PT10M",
-      "parameters": [
-        { "key": "name", "value": "chaos_dns" }, { "key": "direction", "value": "Outbound" },
-        { "key": "action", "value": "Deny" }, { "key": "protocol", "value": "Any" },
-        { "key": "priority", "value": "100" },
-        { "key": "sourceAddresses", "value": "[\"*\"]" }, { "key": "sourcePortRanges", "value": "[\"*\"]" },
-        { "key": "destinationAddresses", "value": "[\"AzurePlatformDNS\"]" },
-        { "key": "destinationPortRanges", "value": "[\"53\"]" } ] } ] } ] } ] } }
-JSON
-az rest --method put --url "https://management.azure.com$EXP?$API" --body @"$HOME/experiment.json"
-
-# krok 4: role identity experimentu, jen na tuto NSG
-PRINCIPAL=$(az rest --method get --url "https://management.azure.com$EXP?$API" --query identity.principalId -o tsv)
-az role assignment create --assignee-object-id "$PRINCIPAL" --assignee-principal-type ServicePrincipal \
-  --role "Network Contributor" --scope "$NSG_ID"
-
-# krok 5: start (několik minut po přiřazení role) a krok 7: stav běhů
-az rest --method post --url "https://management.azure.com$EXP/start?$API"
-az rest --method get --url "https://management.azure.com$EXP/executions?$API" --query "value[].properties" -o table
-```
-
-Běžící experiment zastavíte tlačítkem **Stop** v portálu nebo voláním `$EXP/cancel` metodou POST.
+Experiment jako kód v Terraformu je v [`dr/chaos/main.tf`](../dr/chaos/main.tf) (slide „Experiment jako kód“).
+Na cvičení ho nepouštějte vedle příkazů az, vznikly by stejné zdroje dvakrát.
 
 ## Část B – papírový výpočet RTO a RPO e-shopu (5 min)
 
@@ -215,18 +205,39 @@ az provider show -n Microsoft.Chaos --query "resourceTypes[].resourceType" -o ts
 
 Prázdný výstup znamená, že předplatné tento typ nevypisuje. Pak část C berte jako ukázku lektora.
 
-1. V Chaos Studiu vyberte **Workspaces** > **Create**, **Resource group** `rg-chaos-s01`, **Name** `chaos-dr-s01`,
-   **Region** **North Europe**. Cíl přitom může zůstat ve West Europe.
-2. **Scope type** **Resource group** `rg-chaos-s01`, **Identity** **System-assigned**, **Review + Create** > **Create**.
-3. Ve workspace vyberte v banneru **Assign the Reader role over the Workspace Scope** a pár minut počkejte.
-4. **Scenarios** > **DNS Outage**, délka 10 minut, **Save configuration**. Chybějící roli přidá **Fix Permissions**.
-5. **Run** a po skončení **Run history** > **Generate report**.
+Workspace vytvoříte rozšířením `chaos` (preview). Region **North Europe**, cíl může zůstat ve West Europe:
 
-Kroky 1 až 3 umí nasadit i šablona: `az deployment group create -g rg-chaos-s01 -f dr/chaos/workspace.bicep -p suffix=s01`.
+```bash
+az extension add -n chaos
+az chaos workspace create --name chaos-dr-$SUF --resource-group $RG --location northeurope \
+  --scopes "$RG_ID" --system-assigned ""
+WS_PRINCIPAL=$(az resource show -g $RG -n chaos-dr-$SUF --resource-type Microsoft.Chaos/workspaces --query identity.principalId -o tsv)
+az role assignment create --assignee-object-id "$WS_PRINCIPAL" --assignee-principal-type ServicePrincipal \
+  --role Reader --scope "$RG_ID"
+az chaos workspace refresh-recommendation --name chaos-dr-$SUF --resource-group $RG
+az chaos scenario list --workspace-name chaos-dr-$SUF --resource-group $RG -o table
+```
+
+Z výpisu scénářů si vezměte název scénáře DNS Outage a doplňte ho do `SCEN`:
+
+```bash
+SCEN=<název scénáře DNS Outage z výpisu>
+az chaos scenario config create --workspace-name chaos-dr-$SUF --resource-group $RG \
+  --scenario-name $SCEN --name dns-10min --parameters "[{key:duration,value:PT10M}]"
+az chaos scenario config fix-permissions --workspace-name chaos-dr-$SUF --resource-group $RG \
+  --scenario-name $SCEN --name dns-10min
+az chaos scenario run start --workspace-name chaos-dr-$SUF --resource-group $RG \
+  --scenario-name $SCEN --config-name dns-10min
+```
+
+`fix-permissions` přiřadí identitě workspace chybějící roli (pro NSG Network Contributor). Bez Reader na rozsahu
+workspace nic neobjeví a výpis scénářů zůstane prázdný. V portálu uvidíte **Chaos Studio > Workspaces > chaos-dr-s01**
+a po skončení v **Run history** tlačítko **Generate report**. Stejný workspace umí nasadit i Terraform
+(`dr/chaos/workspace.tf`, proměnná `create_workspace=true`).
 
 ## Hotovo, když
 
-- během běhu má `nsg-app-s01` v **Outbound security rules** navíc pravidlo `chaos_dns` s akcí **Deny** na port 53;
+- během běhu má `nsg-app-s01` v **Outbound security rules** navíc pravidlo `chaos_dnsFakeRule` s akcí **Deny** na port 53;
 - po skončení běhu pravidlo zmizí samo;
 - **History** experimentu ukazuje poslední běh se stavem **Success**;
 - máte odpovědi na čtyři otázky z části B.
@@ -239,15 +250,17 @@ bash labs/09-chaos-dr/overeni.sh s01
 
 ## Časté chyby
 
-- **Běh skončil stavem Failed hned po startu.** Role identity se ještě nepropsala. Ověřte ji v kroku 4, počkejte
-  pět minut a spusťte experiment znovu.
-- **NSG není v seznamu Targets.** Zkontrolujte filtr předplatného a resource group, nový zdroj se objeví do pěti minut.
+- **Běh skončil stavem Failed hned po startu.** Role identity se ještě nepropsala. Ověřte ji příkazem
+  `az role assignment list --scope "$NSG_ID" -o table`, počkejte pět minut a spusťte experiment znovu.
+- **Target nejde vytvořit.** Provider `Microsoft.Chaos` ještě není zaregistrovaný, nebo v proměnné `TARGET` chybí ID NSG (spusťte znovu řádky s `NSG_ID` a `TARGET`).
 - **Experiment nejde založit v North Europe.** Klasické experimenty tam nejsou, vyberte West Europe.
-- **Porucha hlásí obsazenou prioritu nebo název.** V NSG už je pravidlo s prioritou 100 nebo s názvem `chaos_dns`.
+- **Porucha hlásí obsazenou prioritu nebo název.** V NSG už je pravidlo s prioritou 100 nebo s názvem `chaos_dnsFakeRule`.
 - **Porucha verze 1.1 hlásí FlushingNetworkSecurityGroupConnectionIsNotEnabled.** Jde o známou chybu parametru
   `flushConnection`. Vypněte ho, nebo použijte verzi 1.0.
-- **Pravidlo na port 53 s cílem `*` přidané ručně DNS nevypne.** Provoz na výchozí DNS Azure (168.63.129.16) běžná
-  pravidla NSG nefiltrují, zastaví ho jen service tag `AzurePlatformDNS`.
+- **Porucha s cílem `AzurePlatformDNS` skončí Failed** (`SecurityRuleParameterContainsUnsupportedValue`). Porucha
+  zapisuje cíle jako seznam adres a service tagy v něm Azure nepřijme. Výchozí DNS Azure (168.63.129.16) proto
+  touto poruchou vypnout nejde, běžné pravidlo s IP adresou ho nefiltruje a zastaví ho jen service tag. Lab proto
+  simuluje výpadek vlastního DNS resolveru, jak ho mají sítě AcmeSoft v hub-spoke.
 - **Pravidlo jste během běhu ručně upravili.** Experiment pak skončí chybou, pravidlo smažte a spusťte ho znovu.
 
 ## Úklid
@@ -263,10 +276,10 @@ Smazání resource group odstraní cíl, experiment, jeho identitu i přiřazen�
 
 ### Část A
 
-- Hotové řešení nasadí `bash labs/09-chaos-dr/nasad.sh s01`, šablona je v `dr/chaos/main.bicep`.
+- Hotové řešení nasadí `bash labs/09-chaos-dr/nasad.sh s01` stejnými příkazy jako kroky 1 až 4. Jako kód je totéž v `dr/chaos/main.tf`.
 - Identita experimentu má roli **Network Contributor** jen na `nsg-app-s01`. Kdyby měl experiment chybu, nic jiného
   než tuto NSG změnit nemůže.
-- Během běhu je v NSG pravidlo `chaos_dns` (Outbound, Deny, port 53, cíl `AzurePlatformDNS`). Porucha je typu
+- Během běhu je v NSG pravidlo `chaos_dnsFakeRule` (Outbound, Deny, port 53, cíl `10.0.1.4`). Porucha je typu
   continuous, platí po zadanou dobu a na konci se sama vrátí.
 - V subnetu bez VM není co měřit, lab tedy dokazuje mechanismus poruchy a návratu. U skutečné aplikace by přibyla
   metrika z hypotézy, například podíl úspěšných objednávek. Už navázaná spojení pravidlo NSG nepřeruší hned, zaniknou

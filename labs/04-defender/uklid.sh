@@ -17,7 +17,7 @@ fi
 smaz_rg "$RG"
 
 placene=$(az rest --method get --url "/subscriptions/$SUB_ID/providers/Microsoft.Security/pricings?api-version=2024-01-01" \
-  --query "value[?properties.pricingTier=='Standard' && name!='FoundationalCspm'].name" -o tsv 2>/dev/null)
+  --query "value[?properties.pricingTier=='Standard' && name!='FoundationalCspm' && name!='Discovery'].name" -o tsv 2>/dev/null)
 if [ -z "$placene" ]; then info "žádný placený plán Defender není zapnutý"; fi
 for plan in $placene; do
   smaz "placený plán Defender $plan (přepnutí na Off)" az security pricing create -n "$plan" --tier Free -o none

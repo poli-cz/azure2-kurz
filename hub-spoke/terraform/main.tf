@@ -1,4 +1,4 @@
-# Hub-spoke AcmeSoft pro cvičení AZURE2 (kapitola 06, volitelný lab), stejný výsledek jako ../bicep.
+# Hub-spoke AcmeSoft pro cvičení AZURE2 (kapitola 06, volitelný lab). Hlavní varianta kurzu, ../bicep je jen srovnání.
 # Firewall je vypnutý přepínač (deploy_firewall = false). Gateway se nenasazuje, GatewaySubnet je jen připravená.
 
 locals {
@@ -28,13 +28,16 @@ locals {
   }
 
   # Hub podle ACMESOFT.md: 10.0.0.0/22, firewall dostane první volnou adresu 10.0.0.4
-  hub_subnets = {
+  # Firewall Basic potřebuje navíc AzureFirewallManagementSubnet, zakládá se jen se zapnutým firewallem
+  hub_subnets = merge({
     AzureFirewallSubnet = { prefix = "10.0.0.0/26", nsg = false, route_table = false }
     GatewaySubnet       = { prefix = "10.0.0.64/27", nsg = false, route_table = false }
     AzureBastionSubnet  = { prefix = "10.0.0.128/26", nsg = false, route_table = false }
     snet-dns-in         = { prefix = "10.0.1.0/28", nsg = true, route_table = false }
     snet-dns-out        = { prefix = "10.0.1.16/28", nsg = true, route_table = false }
-  }
+    }, var.deploy_firewall ? {
+    AzureFirewallManagementSubnet = { prefix = "10.0.0.192/26", nsg = false, route_table = false }
+  } : {})
 }
 
 # Resource groups (ve sdíleném předplatném se nevytvářejí, použije se vaše existující)
@@ -64,11 +67,11 @@ module "hub" {
   depends_on = [azurerm_resource_group.hub]
 }
 
-# Firewall: vypnutý přepínač. Při true se nasadí Azure Firewall Standard s politikou
-# a spoky dostanou výchozí trasu 0.0.0.0/0 přes jeho privátní IP.
+# Firewall: vypnutý přepínač. Při true se nasadí Azure Firewall Basic s politikou (AcmeSoft, ACMESOFT.md)
+# a spoky dostanou výchozí trasu 0.0.0.0/0 přes jeho privátní IP. Basic má druhou veřejnou IP pro správu.
 resource "azurerm_public_ip" "afw" {
-  count               = var.deploy_firewall ? 1 : 0
-  name                = "pip-afw-hub-${var.region_code}-${var.suffix}"
+  for_each            = var.deploy_firewall ? toset(["hub", "mgmt"]) : toset([])
+  name                = "pip-afw-${each.key}-${var.region_code}-${var.suffix}"
   resource_group_name = local.hub_rg_name
   location            = var.location
   allocation_method   = "Static"
@@ -82,8 +85,8 @@ resource "azurerm_firewall_policy" "hub" {
   name                     = "afwp-hub-${var.region_code}-${var.suffix}"
   resource_group_name      = local.hub_rg_name
   location                 = var.location
-  sku                      = "Standard"
-  threat_intelligence_mode = "Deny"
+  sku                      = "Basic"
+  threat_intelligence_mode = "Alert" # Basic umí threat intelligence jen v režimu Alert
   tags                     = local.hub_tags
 }
 
@@ -93,7 +96,7 @@ resource "azurerm_firewall" "hub" {
   resource_group_name = local.hub_rg_name
   location            = var.location
   sku_name            = "AZFW_VNet"
-  sku_tier            = "Standard"
+  sku_tier            = "Basic"
   firewall_policy_id  = azurerm_firewall_policy.hub[0].id
   zones               = ["1", "2", "3"]
   tags                = local.hub_tags
@@ -101,7 +104,13 @@ resource "azurerm_firewall" "hub" {
   ip_configuration {
     name                 = "ipconfig"
     subnet_id            = module.hub.subnet_ids["AzureFirewallSubnet"]
-    public_ip_address_id = azurerm_public_ip.afw[0].id
+    public_ip_address_id = azurerm_public_ip.afw["hub"].id
+  }
+
+  management_ip_configuration {
+    name                 = "mgmt"
+    subnet_id            = module.hub.subnet_ids["AzureFirewallManagementSubnet"]
+    public_ip_address_id = azurerm_public_ip.afw["mgmt"].id
   }
 }
 

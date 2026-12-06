@@ -5,9 +5,10 @@ bez provozu, NSG, managed identita a federovaná přihlášení jsou zdarma. Ú�
 0,0392 USD za GB a měsíc (listopad 2026), soubor stavu má desítky kB.
 Firewall zůstává vypnutý. **Potřebujete vlastní účet na GitHubu** (zdarma).
 
-Kód: [`hub-spoke/bicep/`](../hub-spoke/bicep/), [`hub-spoke/terraform/`](../hub-spoke/terraform/),
+Kód: [`hub-spoke/terraform/`](../hub-spoke/terraform/),
 [`pipelines/github-actions/`](../pipelines/github-actions/), [`policy-as-code/`](../policy-as-code/).
-Ve všech názvech nahraďte `s01` svou příponou.
+Ve všech názvech nahraďte `s01` svou příponou. Lab stojí na Terraformu. Složka `hub-spoke/bicep/` je jen srovnání
+ze slidu „Kdy Bicep, kdy Terraform“, v labu ji nepoužijete.
 
 ## Výchozí stav
 
@@ -36,68 +37,64 @@ Ve všech názvech nahraďte `s01` svou příponou.
 AcmeSoft chce síť platformy nasazovat jen z gitu: každá změna projde kontrolou kódu, ukáže, co v Azure změní,
 a nasadí se až po schválení člověkem. Na konci:
 
-1. hub-spoke stojí v Azure z Bicep (hub + 3 spoky, peering, NSG, tagy), nasazený z Cloud Shellu;
-2. Terraform pro stejnou síť projde `plan` a vaše vlastní pravidla v conftestu;
-3. ve vašem repu na GitHubu běží workflow, které se do Azure přihlásí **bez tajemství** (OIDC přes user-assigned
-   managed identity), udělá what-if, kontrolu Checkov a nasadí až po schválení v environment `production`.
+1. hub-spoke stojí v Azure z Terraformu (hub + 3 spoky, peering, NSG, tagy), nasazený z Cloud Shellu;
+2. plán Terraformu projde vašimi vlastními pravidly v conftestu;
+3. stav Terraformu leží v Azure Storage a ve vašem repu na GitHubu běží workflow, které se do Azure přihlásí
+   **bez tajemství** (OIDC přes user-assigned managed identity), udělá `terraform plan`, kontrolu Checkov a conftest
+   a nasadí (`terraform apply`) až po schválení v environment `production`.
 
 ## Časový plán
 
 | Minuty | Co děláte |
 |---|---|
-| 0–15 | Část A: Bicep z Cloud Shellu (what-if, nasazení, kontrola v portálu) |
-| 15–30 | Část B: Terraform plan a conftest nad vlastním plánem |
-| 30–45 | Část C: vlastní repo, identita pro GitHub, federovaná přihlášení, role |
-| 45–75 | Část D: workflow, pull request s what-if, schválení a nasazení |
+| 0–15 | Část A: Terraform z Cloud Shellu (plan, apply, kontrola v portálu) |
+| 15–30 | Část B: conftest nad vlastním plánem a dvě chyby |
+| 30–45 | Část C: vlastní repo, identita pro GitHub, role, přesun stavu do Azure Storage |
+| 45–75 | Část D: workflow, pull request s plánem, schválení a nasazení |
 | 75–90 | Část E (pro rychlé): nález v pull requestu a jeho oprava, úklid |
 
-## Část A – Bicep z Cloud Shellu (15 min)
+## Část A – Terraform z Cloud Shellu (15 min)
 
-1. V Cloud Shellu otevřete parametry: `code ~/azure2-kurz/hub-spoke/bicep/main.bicepparam` (nebo `nano` a stejná cesta). Přepište `suffix` na své číslo
-   a `ownerEmail` na libovolný e-mail týmu. Uložte (Ctrl+S).
-2. Podívejte se, co by se stalo:
+1. V Cloud Shellu otevřete parametry: `code ~/azure2-kurz/hub-spoke/terraform/s01.tfvars` (nebo `nano` a stejná cesta).
+   Přepište `suffix` na své číslo a `owner_email` na libovolný e-mail týmu. Uložte (Ctrl+S).
+2. Připravte Terraform. Stav zatím povede místně v Cloud Shellu, do Azure Storage ho přesunete v části C.
 
    ```bash
-   cd ~/azure2-kurz/hub-spoke/bicep
-   az deployment sub what-if --location westeurope --name hub-spoke-s01 \
-     --template-file main.bicep --parameters main.bicepparam
+   source ~/azure2-kurz/labs/promenne.sh s01   # po každém otevření Cloud Shellu znovu
+   cd ~/azure2-kurz/hub-spoke/terraform
+   export ARM_SUBSCRIPTION_ID=$SUB_ID
+   cat > backend_override.tf <<'EOT'
+   terraform {
+     backend "local" {}
+   }
+   EOT
+   terraform init
    ```
 
-   Příkaz nic nemění, jen vypíše, co by nasazení udělalo. Výstup musí končit řádkem
-   `Resource changes: 21 to create.` (4 resource groups, 4 sítě, 7 NSG a 6 peeringů).
-3. Nasaďte: stejný příkaz s `az deployment sub create`. Trvá 2–4 minuty.
-4. **V portálu:** **Subscriptions** → vaše předplatné → **Settings** → **Deployments** → `hub-spoke-s01`
-   (stav *Succeeded*, vnořená nasazení `hub-vnet`, `spoke-erp`, …). Pak **Virtual networks** → `vnet-hub-weu-s01`
-   → **Settings** → **Peerings**: tři peeringy ve stavu *Connected*.
-5. Spusťte what-if znovu. Nesmí ukazovat žádné **Create** ani **Delete**: kód a Azure se shodují. Sítě se mohou objevit
-   jako **Modify** s vlastnostmi, které v kódu nejsou (například `privateEndpointNetworkPolicies`). Jsou to výchozí
-   hodnoty doplněné Azure, dokumentace tomu říká šum (*noise*) a nasazení je nezmění.
+   Soubor `backend_override.tf` přepíše vzdálený stav z `versions.tf` místním. Bez něj `init` čeká údaje o účtu
+   úložiště. Do gitu se nedostane, vynechává ho `.gitignore` v této složce.
+3. Podívejte se, co by se stalo, a plán uložte:
+
+   ```bash
+   terraform plan -var-file=s01.tfvars -out=tfplan
+   terraform show -json tfplan > plan.json      # pro část B
+   ```
+
+   Příkaz v Azure nic nemění. Výstup musí končit řádkem `Plan: 38 to add, 0 to change, 0 to destroy.`
+   (4 resource groups, 4 sítě, 10 podsítí, 7 NSG, 7 přiřazení NSG k podsíti a 6 peeringů).
+4. Nasaďte přesně uložený plán: `terraform apply tfplan`. Trvá 3–5 minut.
+5. Kontrola: `az network vnet peering list -g rg-hub-prod-weu-s01 --vnet-name vnet-hub-weu-s01 --query "[].[name,peeringState]" -o tsv`
+   vypíše tři peeringy ve stavu `Connected`. V portálu uvidíte `vnet-hub-weu-s01` › **Settings** › **Peerings** a v
+   **Tags** sítě tagy `CostCenter`, `Owner` a `Environment`.
+6. Spusťte `terraform plan -var-file=s01.tfvars` znovu. Musí skončit `No changes. Your infrastructure matches the
+   configuration.`: kód, stav a Azure se shodují.
 
 **Jedním příkazem:** celou část A nasadí i `bash ~/azure2-kurz/labs/06-iac-hub-spoke-pipeline/nasad.sh s01`. GitHub ani
-úpravu parametrů nepotřebuje a jde pustit opakovaně.
+úpravu parametrů nepotřebuje a jde pustit opakovaně. Soubor `plan.json` pro část B pak vytvořte příkazy z kroku 3.
 
-## Část B – Terraform plan a conftest (15 min)
+## Část B – conftest nad plánem (15 min)
 
-Terraform varianta nasazuje prostředí `dev` (`rg-hub-dev-weu-s01` …), aby se nepletla s Bicep sítí `prod`.
-
-```bash
-cd ~/azure2-kurz/hub-spoke/terraform
-code s01.tfvars                                   # suffix a owner_email
-export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
-cat > backend_override.tf <<'EOF'
-terraform {
-  backend "local" {}
-}
-EOF
-terraform init                                    # stav jen místně, vzdálený používá až pipeline
-terraform plan -var-file=s01.tfvars -out=tfplan   # očekávejte "Plan: 38 to add, 0 to change, 0 to destroy"
-terraform show -json tfplan > plan.json
-```
-
-Soubor `backend_override.tf` přepíše vzdálený stav z `versions.tf` místním. Bez něj `plan` skončí chybou
-`Backend initialization required`. Do gitu se nedostane, vynechává ho `.gitignore` v této složce.
-
-Stáhněte conftest (jeden binární soubor) a pusťte pravidla AcmeSoft na svůj plán:
+Stáhněte conftest (jeden binární soubor) a pusťte pravidla AcmeSoft na plán z části A:
 
 ```bash
 cd ~ && curl -sL https://github.com/open-policy-agent/conftest/releases/download/v0.71.1/conftest_0.71.1_Linux_x86_64.tar.gz | tar xz conftest
@@ -105,9 +102,9 @@ cd ~ && curl -sL https://github.com/open-policy-agent/conftest/releases/download
 ~/conftest test -p ~/azure2-kurz/policy-as-code/conftest/policy ~/azure2-kurz/hub-spoke/terraform/plan.json
 ```
 
-Výsledek musí být `0 failures`. Pak zkuste chybu: v `s01.tfvars` nastavte `location = "eastus"` a spusťte `plan`.
-Terraform odmítne už `validation` v `variables.tf` („AcmeSoft používá jen West Europe a North Europe.“).
-Vraťte `westeurope`. Teď otestujte vadný výřez plánu z repa:
+Výsledek musí být `0 failures`. Pak zkuste chybu: v `s01.tfvars` nastavte `location = "eastus"` a spusťte
+`terraform plan -var-file=s01.tfvars`. Terraform odmítne už `validation` v `variables.tf` („AcmeSoft používá jen
+West Europe a North Europe.“). Vraťte `westeurope`. Teď otestujte vadný výřez plánu z repa:
 
 ```bash
 ~/conftest test -p ~/azure2-kurz/policy-as-code/conftest/policy ~/azure2-kurz/policy-as-code/conftest/examples/plan-bad.json
@@ -115,8 +112,6 @@ Vraťte `westeurope`. Teď otestujte vadný výřez plánu z repa:
 
 Čtyři nálezy (`FAIL`): veřejná IP mimo firewall, podsíť bez NSG, podsíť s výchozím odchozím přístupem, chybí tag
 `CostCenter`. Pravidla najdete v `policy-as-code/conftest/policy/*.rego`, testy k nim v `*_test.rego`.
-
-Terraform v této části **nenasazujte** (`apply` ne), stačí plán.
 
 ## Část C – identita pro GitHub bez tajemství (15 min)
 
@@ -155,29 +150,59 @@ cd ~/azure2-kurz
 ```
 
 Skript zjistí z GitHubu čísla vašeho účtu a repa, protože je nová repa mají v tokenu. Pak vytvoří RG `rg-iac-prod-weu-s01`, identitu `mi-github-hubspoke-weu-s01`, tři federovaná přihlášení, roli
-Contributor na předplatné a účet úložiště `sttfstateweus01` pro Terraform state (když je název v Azure obsazený, přidá k němu čtyři znaky).
+Contributor na předplatné a účet úložiště `sttfstateweus01` pro stav Terraformu (když je název v Azure obsazený, přidá k němu čtyři znaky).
 Trvá 2–5 minut a na konci vypíše pět hodnot pro GitHub.
 
-**Varianta v portálu (pro pochopení, stačí jedno přihlášení):**
+**Varianta po krocích příkazy az (pro pochopení, dělá totéž co skript):**
 
-1. **Managed Identities** → **+ Create**: Resource group `rg-iac-prod-weu-s01`, Region *West Europe*,
-   Name `mi-github-hubspoke-weu-s01` → **Review + create**.
-2. Otevřete `https://api.github.com/repos/<váš-účet>/azure2-kurz` a opište dvě čísla: `id` úplně nahoře (číslo repa)
-   a `id` v bloku `owner` (číslo účtu).
-3. Identita → **Settings** → **Federated credentials** → **+ Add Credential**. Federated credential scenario
-   **Other issuer**. Issuer `https://token.actions.githubusercontent.com`, Subject identifier
-   `repo:<účet>@<číslo účtu>/azure2-kurz@<číslo repa>:environment:production`, Name `github-production`, Audience
-   `api://AzureADTokenExchange` → **Add**. Scénář *GitHub Actions deploying Azure resources* skládá subject za vás.
-   Pokud v něm po vyplnění chybějí čísla za `@`, pro nové repo nebude fungovat.
-   Stejně přidejte subject s koncovkou `:pull_request` (Name `github-pr`) a `:ref:refs/heads/main` (Name `github-main`).
-4. **Subscriptions** → vaše předplatné → **Access control (IAM)** → **+ Add** → **Add role assignment** →
-   **Privileged administrator roles** → **Contributor** → **Members**: *Managed identity*, vyberte
-   `mi-github-hubspoke-weu-s01` → **Review + assign**.
+```bash
+RG=rg-iac-prod-weu-$SUF; MI=mi-github-hubspoke-weu-$SUF     # SUF a LOC z promenne.sh
+REPO=<váš-účet>/azure2-kurz
+az group create -n $RG -l $LOC
+az identity create -g $RG -n $MI -l $LOC
+OWNER_ID=$(curl -s https://api.github.com/repos/$REPO | python3 -c 'import sys,json; print(json.load(sys.stdin)["owner"]["id"])')
+REPO_ID=$(curl -s https://api.github.com/repos/$REPO | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
+P="repo:${REPO%%/*}@$OWNER_ID/${REPO#*/}@$REPO_ID"
+for fc in production:environment:production pr:pull_request main:ref:refs/heads/main; do
+  az identity federated-credential create -g $RG --identity-name $MI --name github-${fc%%:*} \
+    --issuer https://token.actions.githubusercontent.com --subject "$P:${fc#*:}" \
+    --audiences api://AzureADTokenExchange
+done
+PID=$(az identity show -g $RG -n $MI --query principalId -o tsv)
+az role assignment create --role Contributor --assignee-principal-type ServicePrincipal \
+  --assignee-object-id "$PID" --scope /subscriptions/$(az account show --query id -o tsv)
+```
+
+1. Identita `mi-github-hubspoke-weu-s01` je user-assigned managed identity, GitHub se za ni přihlásí bez hesla.
+2. Čísla účtu a repa (`owner.id`, `id`) vrací veřejné API GitHubu. Nová repa je mají v subjectu tokenu, bez nich
+   federované přihlášení nefunguje.
+3. Tři federovaná přihlášení: environment `production`, pull request a větev `main`. Issuer a audience jsou pevné
+   hodnoty GitHubu a Entra ID.
+4. Role Contributor na předplatné, aby pipeline mohla nasazovat. Účet úložiště pro stav Terraformu založí jen skript.
+
+V portálu uvidíte **Managed Identities › mi-github-hubspoke-weu-s01 › Settings › Federated credentials** tři záznamy
+a v **Subscriptions › Access control (IAM) › Role assignments** roli Contributor pro tuto identitu.
 
 **Ve sdíleném předplatném** přidejte skriptu třetí parametr s názvem své RG
-(`./setup-oidc.sh s01 <účet>/azure2-kurz <vaše-rg>`): role pak platí jen na vaši RG. Bicep pipeline nasazuje na
-úrovni předplatného a s takovou rolí skončí chybou `AuthorizationFailed`; použijte Terraform pipeline
-(`hub-spoke-terraform.yml`) s `single_resource_group = "<vaše-rg>"` v `s01.tfvars`.
+(`./setup-oidc.sh s01 <účet>/azure2-kurz <vaše-rg>`): role pak platí jen na vaši RG. s `single_resource_group = "<vaše-rg>"` v `s01.tfvars` Terraform zakládá vše jen ve vaší RG a role na ní stačí.
+
+**Přesun stavu do Azure Storage.** Pipeline musí vidět stejný stav jako vy, jinak by síť chtěla založit znovu.
+V Cloud Shellu (hodnotu `TFSTATE_SA` vypsal skript):
+
+```bash
+cd ~/azure2-kurz/hub-spoke/terraform
+rm backend_override.tf
+terraform init -migrate-state -force-copy \
+  -backend-config="resource_group_name=rg-iac-prod-weu-s01" \
+  -backend-config="storage_account_name=<TFSTATE_SA>" \
+  -backend-config="container_name=tfstate" -backend-config="key=hub-spoke.tfstate" \
+  -backend-config="use_azuread_auth=true"
+terraform plan -var-file=s01.tfvars          # No changes, teď už nad stavem v Azure Storage
+```
+
+Kontrola: `az storage blob list --account-name <TFSTATE_SA> -c tfstate --auth-mode login --query [].name -o tsv` vypíše
+`hub-spoke.tfstate`. V portálu uvidíte účet úložiště › **Data storage** › **Containers** › `tfstate` s tímto blobem.
+Místní `terraform.tfstate` můžete smazat.
 
 ## Část D – workflow, pull request, schválení (30 min)
 
@@ -189,32 +214,32 @@ Všechno v této části děláte ve webovém rozhraní GitHubu ve svém repu.
    ze skriptu. Jsou to identifikátory bez hesla, proto patří do Variables.
 3. **Settings** → **Environments** → **New environment** → `production` → zaškrtněte **Required reviewers**, přidejte
    sebe → **Save protection rules**.
-4. **Code** → **Add file** → **Create new file**. Název `.github/workflows/hub-spoke-bicep.yml`, obsah zkopírujte
-   z `pipelines/github-actions/hub-spoke-bicep.yml`. V `hub-spoke/bicep/main.bicepparam` (tlačítko tužky) přepište
-   `suffix` a `ownerEmail` stejně jako v části A. Obojí **Commit changes** přímo do `main`. Změna parametrů spustí
-   první běh na `main`; jeho úloha **Nasazení (po schválení)** čeká na schválení. Můžete ji schválit (what-if neukáže
-   žádné Create ani Delete, síť už stojí z části A) nebo běh zrušit (**Cancel workflow**).
+4. **Code** → **Add file** → **Create new file**. Název `.github/workflows/hub-spoke-terraform.yml`, obsah zkopírujte
+   z `pipelines/github-actions/hub-spoke-terraform.yml`. V `hub-spoke/terraform/s01.tfvars` (tlačítko tužky) přepište
+   `suffix` a `owner_email` stejně jako v části A. Obojí **Commit changes** přímo do `main`. Změna parametrů spustí
+   první běh na `main`. Plán končí `No changes` (síť už stojí z části A a stav je v Azure Storage), úloha
+   **Apply (po schválení)** čeká na schválení. Můžete ji schválit, nebo běh zrušit (**Cancel workflow**).
    Ve variantě C2 už parametry upravené máte, první běh tam spustí až pull request v kroku 5.
-5. Změnu udělejte přes pull request: otevřete `hub-spoke/bicep/main.bicep`, tužka, a do spoku `eshop` přidejte podsíť
-   `{ name: 'snet-web', prefix: '10.2.2.0/24', nsg: true, routeTable: false }`. **Commit changes** →
+5. Změnu udělejte přes pull request: otevřete `hub-spoke/terraform/variables.tf`, tužka, a ve výchozí hodnotě
+   proměnné `spokes` přidejte spoku `eshop` do `subnets` řádek
+   `snet-web = { prefix = "10.2.2.0/24", route_table = false }`. **Commit changes** →
    **Create a new branch** `pridat-snet-web` → **Propose changes** → **Create pull request**. Ve forku nejdřív zkontrolujte
    pole **base repository**. Musí v něm být vaše repo, GitHub nabízí původní repo kurzu.
-6. V pull requestu sledujte **Checks**: `Build, lint a Checkov` a `What-if` musí být zelené. Otevřete log úlohy
-   What-if: ukazuje **Modify** na `vnet-eshop-prod-weu-s01` (přidaná podsíť) a **Create** NSG, u ostatních sítí nejvýš šum.
-7. **Merge pull request**. Spustí se workflow na `main`, úloha **Nasazení (po schválení)** čeká se stavem
+6. V pull requestu sledujte **Checks**: úloha `Fmt, validate, Checkov, plan a conftest` musí být zelená. Otevřete její
+   log, krok **terraform plan**: `Plan: 3 to add, 0 to change, 0 to destroy` (podsíť `snet-web`, její NSG a jejich
+   přiřazení).
+7. **Merge pull request**. Spustí se workflow na `main`, úloha **Apply (po schválení)** čeká se stavem
    *Waiting*. **Review deployments** → zaškrtněte `production` → **Approve and deploy**.
-8. Ověřte v portálu: `vnet-eshop-prod-weu-s01` → **Subnets** obsahuje `snet-web`.
+8. Ověřte: `az network vnet subnet list -g rg-eshop-prod-weu-s01 --vnet-name vnet-eshop-prod-weu-s01 --query [].name -o tsv`
+   vypíše i `snet-web`. V portálu uvidíte `vnet-eshop-prod-weu-s01` › **Subnets** s podsítí `snet-web`.
 
 ## Část E – nález v pull requestu a oprava (pro rychlé, 15 min)
 
-1. Vytvořte i druhý workflow `.github/workflows/hub-spoke-terraform.yml` (obsah z `pipelines/github-actions/`),
-   v `hub-spoke/terraform/s01.tfvars` přepište `suffix` a `owner_email`, commit do `main`. Běh na `main` udělá plán
-   a úloha **Apply (po schválení)** čeká. Neschvalujte ji (**Cancel workflow**), jinak se nasadí síť `dev`.
-2. Nová větev a pull request: do `hub-spoke/terraform/main.tf` přidejte na konec
+1. Nová větev a pull request: do `hub-spoke/terraform/main.tf` přidejte na konec
 
    ```hcl
    resource "azurerm_public_ip" "jump" {
-     name                = "pip-jump-erp-dev-weu-s01"
+     name                = "pip-jump-erp-prod-weu-s01"
      resource_group_name = local.spoke_rg_names["erp"]
      location            = var.location
      allocation_method   = "Static"
@@ -223,16 +248,17 @@ Všechno v této části děláte ve webovém rozhraní GitHubu ve svém repu.
    }
    ```
 
-3. Úloha `plan` skončí červeně v kroku **conftest nad plánem** s hláškou
+2. Úloha `plan` skončí červeně v kroku **conftest nad plánem** s hláškou
    `azurerm_public_ip.jump: veřejná IP je povolená jen pro firewall v hubu (pip-afw-*)`.
    Chyba se našla v pull requestu, dřív než by ji v Azure zastavila Azure Policy z Workshopu 1.
-4. Opravte: blok smažte v téže větvi (commit). Kontrola zezelená. Pull request zavřete bez merge (**Close pull request**).
+3. Opravte: blok smažte v téže větvi (commit). Kontrola zezelená. Pull request zavřete bez merge (**Close pull request**).
 
 ## Hotovo, když
 
-- opakovaný `az deployment sub what-if … main.bicepparam` v části A (před pull requestem) neukazuje žádné Create ani Delete;
-- `conftest test … plan.json` z vašeho Terraform plánu končí `0 failures`;
-- v GitHubu **Actions** běh `hub-spoke-bicep` na `main` má zelenou úlohu **Nasazení (po schválení)** se záznamem
+- opakovaný `terraform plan -var-file=s01.tfvars` v části A končí `No changes`;
+- `conftest test … plan.json` z vašeho plánu končí `0 failures`;
+- kontejner `tfstate` ve vašem účtu úložiště obsahuje blob `hub-spoke.tfstate`;
+- v GitHubu **Actions** běh `hub-spoke-terraform` na `main` má zelenou úlohu **Apply (po schválení)** se záznamem
   o schválení (*approved by* vy);
 - `az network vnet subnet list -g rg-eshop-prod-weu-s01 --vnet-name vnet-eshop-prod-weu-s01 --query "[].name" -o tsv`
   vypíše i `snet-web`;
@@ -244,7 +270,7 @@ Vše, co je vidět v Azure, zkontroluje skript (jen čte, u každého bodu vypí
 bash ~/azure2-kurz/labs/06-iac-hub-spoke-pipeline/overeni.sh s01
 ```
 
-Síť z části A kontroluje vždy. Pipeline (části C a D) přeskočí, dokud neexistuje identita pro GitHub.
+Síť z části A kontroluje vždy. Stav v Azure Storage a pipeline (části C a D) přeskočí, dokud neexistuje identita pro GitHub.
 
 ## Pasti
 
@@ -257,21 +283,24 @@ Síť z části A kontroluje vždy. Pipeline (části C a D) přeskočí, dokud 
 - **Úloha nečeká na schválení:** Required reviewers jsou na plánech GitHub Free, Pro a Team jen ve veřejných repech.
   Repo nechte veřejné (v něm žádné tajemství není).
 - **`AADSTS70021`** hned po vytvoření federovaného přihlášení: propagace trvá několik minut, spusťte znovu.
-- **`AuthorizationFailed` při what-if**: chybí role Contributor pro identitu, nebo je přiřazená jen na RG
+- **`AuthorizationFailed` při plan nebo apply**: chybí role Contributor pro identitu, nebo je přiřazená jen na RG
   (sdílené předplatné, viz část C). Nové přiřazení role se projeví do několika minut.
 - **`RequestDisallowedByPolicy`**: platí na vás iniciativa z Workshopu 1 a pojistka lektora. Zkontrolujte region
   a tagy, firewall nezapínejte.
 - **Workflow se nespustil:** ve forku musíte Actions nejdřív povolit (část D, krok 1); filtr `paths` spouští workflow
-  jen při změně v `hub-spoke/bicep/**`. Ručně: **Actions** → workflow → **Run workflow**.
+  jen při změně v `hub-spoke/terraform/**`. Ručně: **Actions** → workflow → **Run workflow**.
 - **Terraform: `subscription_id is a required provider property`**: azurerm 4 a novější chce
   `ARM_SUBSCRIPTION_ID` (v Cloud Shellu `export`, v pipeline je v `env`).
-- **`AnotherOperationInProgress` u peeringu**: dvě změny peeringu na téže síti najednou; Bicep má proto
-  `@batchSize(1)`, stačí nasazení zopakovat.
+- **`AnotherOperationInProgress` u peeringu**: dvě změny peeringu na téže síti najednou, stačí `terraform apply` zopakovat.
+- **Plán v pipeline chce založit 38 zdrojů**, přestože síť stojí: stav zůstal místně v Cloud Shellu. Udělejte přesun
+  stavu z části C a běh spusťte znovu.
+- **`Error acquiring the state lock`**: stav právě zamkl jiný běh (pipeline, nebo váš Cloud Shell). Počkejte, až doběhne.
+  Po spadlém běhu ho uvolní `terraform force-unlock <ID z hlášky>`.
 
 ## Varianta pro sdílené předplatné
 
-Ve sdíleném předplatném nastavte `singleResourceGroup` (Bicep) nebo `single_resource_group` (Terraform) na svou
-resource group; vše se nasadí do ní. Pipeline dělejte s Terraformem a rolí na vaši RG (část C).
+Ve sdíleném předplatném nastavte `single_resource_group` v `s01.tfvars` na svou resource group, vše se nasadí do ní.
+Identitě pro GitHub stačí role na vaši RG (část C).
 
 ## Úklid
 
@@ -282,22 +311,20 @@ gh auth logout                                                             # jen
 ```
 
 Skript smaže resource groups `rg-{hub,erp,eshop,data}-{prod,dev}-weu-s01`, skupinu `rg-iac-prod-weu-s01` s identitou
-a stavem a přiřazení role identity. Ve sdíleném předplatném smažte sítě ručně ze své resource group.
+a stavem a přiřazení role identity. Místní soubory stavu v Cloud Shellu smažte sami:
+`rm -f ~/azure2-kurz/hub-spoke/terraform/{terraform.tfstate*,backend_override.tf,tfplan,plan.json}`. Ve sdíleném předplatném smažte sítě ručně ze své resource group.
 Repo na GitHubu můžete ponechat, bez identity se do Azure nepřihlásí.
 
 ## Řešení
 
 ### Část A
 
-What-if prvního nasazení vypíše jako **Create** 4 resource groups, 4 sítě (podsítě jsou jejich součástí), 7 NSG
-(2 v hubu pro `snet-dns-in` a `snet-dns-out`, 5 ve spocích) a 6 peeringů. Dohromady 21. Opakovaný what-if: žádné **Create**
-ani **Delete**, **NoChange** nebo šum u sítí, případně **Ignore** u zdrojů, které šablona nespravuje.
+`Plan: 38 to add`: 4 RG, 4 sítě, 10 podsítí (Terraform je vede jako samostatné zdroje), 7 NSG (2 v hubu pro
+`snet-dns-in` a `snet-dns-out`, 5 ve spocích), 7 přiřazení NSG k podsíti a 6 peeringů. Opakovaný plán: `No changes`.
 
 ### Část B
 
-`Plan: 38 to add`: 4 RG, 4 sítě, 10 podsítí (Terraform je vede jako samostatné zdroje), 7 NSG, 7 asociací NSG
-s podsítí a 6 peeringů. Conftest na vlastním plánu: `0 failures`.
-Na `plan-bad.json`: `10 tests, 6 passed, 0 warnings, 4 failures`.
+Conftest na vlastním plánu: `0 failures`. Na `plan-bad.json`: `10 tests, 6 passed, 0 warnings, 4 failures`.
 
 ### Části C a D
 
@@ -308,8 +335,9 @@ repo:<účet>@<číslo účtu>/azure2-kurz@<číslo repa>:ref:refs/heads/main
 repo:<účet>@<číslo účtu>/azure2-kurz@<číslo repa>:environment:production
 ```
 
-What-if v pull requestu: `~ Microsoft.Network/virtualNetworks/vnet-eshop-prod-weu-s01` s přidanou podsítí
-`snet-web` a `+ Microsoft.Network/networkSecurityGroups/nsg-eshop-prod-weu-s01-snet-web`.
+Plán v pull requestu: `Plan: 3 to add, 0 to change, 0 to destroy`, tedy
+`module.spoke["eshop"].azurerm_subnet.this["snet-web"]`, `…azurerm_network_security_group.this["snet-web"]`
+a `…azurerm_subnet_network_security_group_association.this["snet-web"]`.
 
 ### Část E
 
@@ -323,5 +351,5 @@ FAIL - hub-spoke/terraform/plan.json - main - azurerm_public_ip.jump: veřejná 
   chybou `Login failed … client-id`. Buď přesuňte do Variables, nebo v YAML změňte `vars.` na `secrets.`.
 - Environment pojmenovaný `Production` s velkým P: subject je pak `environment:Production` a neodpovídá
   federovanému přihlášení.
-- Bicep i Terraform do stejných RG: Terraform pak hlásí `a resource with the ID … already exists - to be managed via
-  Terraform this resource needs to be imported`. Proto Terraform varianta používá `dev`.
+- Pipeline spuštěná dřív než přesun stavu: plán chce zakládat zdroje a apply hlásí `a resource with the ID … already
+  exists - to be managed via Terraform this resource needs to be imported`. Udělejte přesun stavu z části C.

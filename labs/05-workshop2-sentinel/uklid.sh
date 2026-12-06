@@ -53,4 +53,10 @@ fi
 
 # 4. zbytek (playbook, připojení, testovací NSG)
 smaz_rg "$RG"
+
+# 5. lokální stav Terraformu z nasad.sh (sentinel/terraform), po smazání zdrojů už nic nepopisuje
+TF="$(cd "$(dirname "$0")/../../sentinel/terraform" && pwd)"
+if [ -f "$TF/terraform.tfstate" ]; then
+  smaz "lokální stav Terraformu v sentinel/terraform" rm -f "$TF/terraform.tfstate" "$TF/terraform.tfstate.backup"
+fi
 uklid_souhrn

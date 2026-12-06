@@ -61,16 +61,16 @@ over_neprazdne "předplatné $SUB_NAME je v $P-corp" \
 # 3) přiřazení pravidel a role pro identitu
 over_rovno "AcmeSoft baseline je přiřazená na $ROOT a vynucuje se" \
   "$(az policy assignment show --name acme-baseline --scope "$MGP/$ROOT" --query enforcementMode -o tsv 2>/dev/null)" \
-  "Default" "část B, nasaďte 02-policies.bicep"
+  "Default" "část B3, az policy assignment create (nebo varianta Terraform, terraform apply v landing-zone/pravidla)"
 over_rovno "baseline povoluje jen West Europe a North Europe" \
   "$(az policy assignment show --name acme-baseline --scope "$MGP/$ROOT" --query "join(' ', sort(parameters.allowedLocations.value))" -o tsv 2>/dev/null)" \
-  "northeurope westeurope" "opravte allowedLocations v main.bicepparam a nasaďte znovu"
+  "northeurope westeurope" "opravte parametr allowedLocations v kroku B3 (az policy assignment update -p …)"
 MI=$(az policy assignment show --name acme-baseline --scope "$MGP/$ROOT" --query identity.principalId -o tsv 2>/dev/null)
 over_aspon "identita přiřazení má role Tag Contributor a Contributor" \
   "$(az role assignment list --scope "$MGP/$ROOT" --fill-principal-name false --query "length([?principalId=='${MI:-zadna}'])" -o tsv 2>/dev/null)" 2 \
-  "bez rolí nejde náprava (D1); nasaďte znovu 02-policies.bicep, při chybě RoleAssignmentUpdateNotPermitted viz Pasti"
+  "bez rolí nejde náprava (D1); dopřidělte role příkazem az role assignment create z kroku B3, viz Pasti"
 REZIM=$(az policy assignment show --name corp-deny-pip --scope "$MGP/$P-corp" --query enforcementMode -o tsv 2>/dev/null)
-over_neprazdne "zákaz veřejných IP je přiřazený na $P-corp" "$REZIM" "část B, nasaďte 02-policies.bicep"
+over_neprazdne "zákaz veřejných IP je přiřazený na $P-corp" "$REZIM" "část B4, az policy assignment create --name corp-deny-pip"
 
 # 4) testy
 if [ "$REZIM" = "DoNotEnforce" ]; then
@@ -86,7 +86,7 @@ over_rovno "$RG_OLD má po nápravě CostCenter" "$(az group show --name "$RG_OL
   "CC-UNASSIGNED" "část D1; stav úlohy: az policy remediation show --name rem-costcenter-$SUF --query provisioningState"
 STAV=$(az policy state list --resource-group "$RG_OLD" --query "[].[policyDefinitionReferenceId, complianceState]" -o tsv 2>/dev/null | grep -i '^rgCostCenter' | head -1 | cut -f2)
 over_rovno "Compliance hlásí $RG_OLD jako Compliant" "$STAV" "Compliant" \
-  "spusťte az policy state trigger-scan --resource-group $RG_OLD a zkuste to za pár minut"
+  "spusťte az policy state trigger-scan --no-wait (celé předplatné, asi 8 minut) a zkuste to potom"
 vyjimka corp-deny-pip
 
 lab_souhrn

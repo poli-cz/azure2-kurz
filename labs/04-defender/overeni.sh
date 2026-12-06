@@ -19,16 +19,16 @@ dotaz="securityresources | where type == 'microsoft.security/assessments' | wher
 pocet=$(az rest --method post --url "/providers/Microsoft.ResourceGraph/resources?api-version=2021-03-01" \
   --body "{\"subscriptions\":[\"$SUB_ID\"],\"query\":\"$dotaz\"}" --query "data[0].pocet" -o tsv 2>/dev/null)
 over_aspon "Resource Graph vrací nezdravá doporučení" "$pocet" 1 \
-  "nové předplatné ještě nemá výsledky, otevřete v portálu Defender for Cloud a zkuste to za hodinu"
+  "nové předplatné ještě nemá výsledky, krok 3 zadání zkuste za hodinu"
 if [ -n "$pocet" ]; then info "nezdravých posouzení: $pocet (portál je ukazuje seskupená, proto je jich tam méně)"; fi
 
-# FoundationalCspm je bezplatná vrstva, ostatní plány s úrovní Standard se platí
+# FoundationalCspm a Discovery jsou bezplatné a mají vždy úroveň Standard, ostatní plány se Standard se platí
 plany=$(az rest --method get --url "$SUB/providers/Microsoft.Security/pricings?api-version=2024-01-01" --query "length(value)" -o tsv 2>/dev/null)
 if [ -z "$plany" ]; then
-  chyba "stav plánů Defender se nepodařilo přečíst" "Defender for Cloud › Environment settings › vaše předplatné › Defender plans"
+  chyba "stav plánů Defender se nepodařilo přečíst" "krok 2 zadání, az rest na Microsoft.Security/pricings, v portálu Environment settings › Defender plans"
 else
   placene=$(az rest --method get --url "$SUB/providers/Microsoft.Security/pricings?api-version=2024-01-01" \
-    --query "value[?properties.pricingTier=='Standard' && name!='FoundationalCspm'].name" -o tsv 2>/dev/null | tr '\n' ' ')
+    --query "value[?properties.pricingTier=='Standard' && name!='FoundationalCspm' && name!='Discovery'].name" -o tsv 2>/dev/null | tr '\n' ' ')
   if [ -z "$placene" ]; then ok "všechny placené plány Defender jsou Off"
   else chyba "zapnuté placené plány: $placene" "bash labs/04-defender/uklid.sh $SUF vypíše, jak je vrátit na Off"; fi
 fi

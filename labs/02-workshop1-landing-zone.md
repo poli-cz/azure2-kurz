@@ -4,13 +4,16 @@
 Jediný placený zdroj je testovací veřejná IP adresa (0,005 USD za hodinu ve West Europe, asi 0,10 Kč, Retail Prices API,
 prosinec 2026), kterou hned smažete.
 
-Kód k cvičení je ve složce [`landing-zone/`](../landing-zone/README.md). V textu píšeme příponu `s01`, vy dosaďte svou.
-Příkazy berou příponu z proměnné `SUF` (viz Předpoklady).
+Celé cvičení stavíte příkazy `az` v Cloud Shellu (Bash). Portál otevíráte jen pro kontrolu, jaký efekt příkaz měl.
+Definice pravidel v JSON jsou ve složce [`landing-zone/`](../landing-zone/README.md), tamtéž je stejná pravidla
+v Terraformu pro variantu Policy as Code. V textu píšeme příponu `s01`, vy dosaďte svou. Příkazy berou názvy
+z proměnných nahoře (viz Předpoklady).
 
 ## Výchozí stav
 
 - Jste **Owner na své management group `AZ2-s01` s podmínkou**: smíte přidělovat všechny role kromě Owner,
   User Access Administrator a Role Based Access Control Administrator.
+- Na svém předplatném máte navíc roli **AZ2 přesun předplatného** (viz krok A3).
 - Vaše předplatné `AZURE-TRAIN-01` leží přímo pod `AZ2-s01`.
 - Nad vámi visí pravidla, která nezměníte, na `AZ2` pojistka lektora (zakázané drahé typy zdrojů,
   povolené regiony West Europe a North Europe).
@@ -25,16 +28,17 @@ Příkazy berou příponu z proměnné `SUF` (viz Předpoklady).
 | resource providery `Microsoft.PolicyInsights`, `Microsoft.Network` | Compliance, testovací NSG a IP | registruje lektor předem |
 | v tenantu je vypnuté **Require write permissions for creating new management groups** | jinak podskupiny založí jen správce kořene | ověřuje lektor předem |
 | region **West Europe**, žádná kvóta | cvičení nevytváří virtuální počítače | – |
+| Cloud Shell (Bash) s naklonovaným repem | příkazy čtou JSON ze složky `landing-zone` | `ls ~/azure2-kurz/landing-zone/policies` |
 
-Na začátku (a po každém novém otevření Cloud Shellu) nastavte svou příponu a předplatné:
+Na začátku načtěte společné proměnné (po každém otevření Cloud Shellu znovu):
 
 ```bash
-SUF=s01                    # vaše přípona
-SUB="AZURE-TRAIN-01"       # vaše předplatné
-az account set --subscription "$SUB" && az account show --query name -o tsv
+source ~/azure2-kurz/labs/promenne.sh s01      # vaše přípona
 ```
 
-Příkaz vypíše název vašeho předplatného. Jiný název znamená, že pracujete jinde, a dál nepokračujte.
+Skript nastaví a vypíše `SUF`, `SUB` (vaše `AZURE-TRAIN-01`), `SUB_ID`, `LOC=westeurope`, `ROOT=AZ2-s01` (vaše skupina,
+ve cvičení v roli „acmesoft“), `MG` (začátek ID management groups) a `LZ` (složka s JSON pravidel) a přepne `az` na vaše
+předplatné. Když vypíše `POZOR: předplatné … nevidíte`, pracujete jinde, a dál nepokračujte.
 
 ## Cíl
 
@@ -55,7 +59,7 @@ Vaše `AZ2-s01` v tomto cvičení hraje roli firemní skupiny `acmesoft`. Na kon
 |---|---|
 | 0–10 | Ve dvojici na papír: hierarchie a které pravidlo patří na kterou úroveň |
 | 10–25 | Část A: management groups a přesun předplatného |
-| 25–45 | Část B: definice, iniciativa a přiřazení (Bicep z Cloud Shellu), kontrola v portálu |
+| 25–45 | Část B: definice, iniciativa a přiřazení příkazy az, kontrola v portálu |
 | 45–65 | Část C: testy Deny, Modify, dědění tagu a compliance |
 | 65–75 | Část D: úloha nápravy (remediation) a výjimka (exemption) |
 | 75–80 | Úklid a krátká diskuse |
@@ -85,89 +89,135 @@ az group create --name rg-ws1-old-weu-$SUF --location westeurope
 
 ### A2. Hierarchie management groups
 
-**V portálu:**
-
-1. Do vyhledávání napište **Management groups** a otevřete svou `AZ2-s01`.
-2. Zvolte **+ Create**. Vyplňte **Management group ID** `az2-s01-platform` a **Management group display name**
-   `az2-s01-platform`. Potvrďte **Submit**.
-3. Stejně vytvořte `az2-s01-landingzones`, `az2-s01-sandbox` a `az2-s01-decommissioned` (všechny pod `AZ2-s01`).
-4. Otevřete `az2-s01-landingzones` a v ní přes **+ Create** vytvořte `az2-s01-corp` a `az2-s01-online`.
-
-**Nebo v Cloud Shellu (Bicep):**
-
 ```bash
-cd ~/azure2-kurz/landing-zone
-az deployment mg create --management-group-id AZ2-$SUF --location westeurope \
-  --name ws1-hierarchy-$SUF --template-file 01-hierarchy.bicep --parameters suffix=$SUF
+for g in platform landingzones sandbox decommissioned; do
+  az account management-group create --name az2-$SUF-$g --display-name az2-$SUF-$g --parent $ROOT
+done
+for g in corp online; do
+  az account management-group create --name az2-$SUF-$g --display-name az2-$SUF-$g --parent az2-$SUF-landingzones
+done
+az account management-group show --name $ROOT --expand --recurse \
+  --query "children[].{skupina:name, deti:join(', ', children[].name || \`[]\`)}" -o table
 ```
 
-Nasazení končí stavem `"provisioningState": "Succeeded"` a ve výstupu `managementGroups` vypíše šest názvů.
+Poslední příkaz vypíše čtyři skupiny pod `AZ2-s01` a u `az2-s01-landingzones` děti `az2-s01-corp, az2-s01-online`.
+Pátý řádek s dlouhým ID je vaše předplatné, které zatím leží přímo pod `AZ2-s01`. Založení jedné skupiny trvá i minutu.
+Když druhá smyčka skončí chybou, že nadřazená skupina neexistuje, počkejte minutu a pusťte ji znovu.
 
-**Nebo jednotlivými příkazy:**
+Předplatné, které do skupiny později zařadíte, dědí politiky a role **celé cesty nad sebou** až ke kořeni, i když má jen
+jednu přímou nadřazenou skupinu. Pro `AZURE-TRAIN-01` v `az2-s01-corp` to bude `az2-s01-corp`, `az2-s01-landingzones`,
+`AZ2-s01`, `AZ2` (pojistka lektora) a výš.
 
-```bash
-az account management-group create --name az2-$SUF-platform --display-name az2-$SUF-platform --parent AZ2-$SUF
-az account management-group create --name az2-$SUF-landingzones --display-name az2-$SUF-landingzones --parent AZ2-$SUF
-az account management-group create --name az2-$SUF-corp --display-name az2-$SUF-corp --parent az2-$SUF-landingzones
-az account management-group create --name az2-$SUF-online --display-name az2-$SUF-online --parent az2-$SUF-landingzones
-az account management-group create --name az2-$SUF-sandbox --display-name az2-$SUF-sandbox --parent AZ2-$SUF
-az account management-group create --name az2-$SUF-decommissioned --display-name az2-$SUF-decommissioned --parent AZ2-$SUF
-```
+V portálu uvidíte: **Management groups** > `AZ2-s01` ukazuje stejný strom.
 
 ### A3. Přesun předplatného do Corp
-
-**V portálu:** Management groups > `az2-s01-corp` > **+ Add subscription** > vyberte `AZURE-TRAIN-01` > **Save**.
-
-**V Cloud Shellu:**
 
 ```bash
 az account management-group subscription add --name az2-$SUF-corp --subscription "$SUB"
 az account management-group show --name az2-$SUF-corp --expand --query "children[].displayName" -o tsv
 ```
 
-Druhý příkaz vypíše `AZURE-TRAIN-01`. Portál může novou polohu ukazovat se zpožděním, Resource Manager drží hierarchii v mezipaměti až 30 minut.
+Druhý příkaz vypíše `AZURE-TRAIN-01`. V portálu uvidíte předplatné pod `az2-s01-corp`, portál ale může novou polohu ukazovat se zpožděním, Resource Manager drží hierarchii v mezipaměti až 30 minut.
 Rozhoduje výstup příkazu výše.
+
+Proč máte na předplatném roli **AZ2 přesun předplatného**: Azure pro přesun předplatného mezi management groups vyžaduje
+na předplatném zápis a mazání přiřazení rolí (`Microsoft.Authorization/roleAssignments/write` a `delete`) **bez
+podmínky**. Owner s podmínkou mu nestačí a přesun skončí chybou `Permission to write and delete on resources of type
+'Microsoft.Authorization/roleAssignments' is required on the subscription or its ancestors`. Lektor proto přidal
+vlastní roli jen s těmito dvěma akcemi a jen na vaše předplatné. Ve firmě takový přesun dělá platformní tým s rolí
+Owner nebo User Access Administrator bez podmínky.
 
 ## Část B – definice, iniciativa a přiřazení (20 min)
 
-Pravidla nasadíte jako kód (Policy as Code). Soubor `02-policies.bicep` vytvoří na `AZ2-s01` dvě vlastní definice
-(`policies/*.json`), iniciativu **AcmeSoft baseline**, její přiřazení s managed identity a přiřazení zákazu veřejných IP
-na `az2-s01-corp`.
+Všechno ukládáte na `AZ2-s01`, aby to platilo pro celou vaši hierarchii. Pravidla samotná jsou v JSON ve složce
+`landing-zone/policies` (Policy as Code), příkazy je jen nahrají.
 
-1. Otevřete `main.bicepparam` (`code main.bicepparam` v Cloud Shellu) a přepište `suffix` na svou příponu.
-   Jedním příkazem to udělá `sed -i "s/'s01'/'$SUF'/" main.bicepparam`.
-2. Nasaďte (trvá asi minutu, `what-if` místo `create` jen ukáže, co vznikne):
+### B1. Dvě vlastní definice
 
-   ```bash
-   cd ~/azure2-kurz/landing-zone
-   az deployment mg create --management-group-id AZ2-$SUF --location westeurope \
-     --name ws1-policies-$SUF --template-file 02-policies.bicep --parameters main.bicepparam
-   ```
+```bash
+cd $LZ
+cat policies/acme-rg-costcenter-modify.rules.json            # Modify a roleDefinitionIds (Tag Contributor)
+az policy definition create --name acme-rg-costcenter-modify --management-group $ROOT --mode All \
+  --display-name "AcmeSoft: tag CostCenter na resource group (Modify)" \
+  --rules policies/acme-rg-costcenter-modify.rules.json --params policies/acme-rg-costcenter-modify.params.json
+az policy definition create --name acme-deny-public-ip --management-group $ROOT --mode Indexed \
+  --display-name "AcmeSoft: zákaz veřejných IP adres (Corp)" \
+  --rules policies/acme-deny-public-ip.rules.json --params policies/acme-deny-public-ip.params.json
+```
 
-3. Prohlédněte výsledek v portálu:
-   - **Policy** > **Authoring** > **Definitions**, **Scope** = `AZ2-s01`, **Type** = Custom: vidíte dvě definice
-     a iniciativu **AcmeSoft baseline**. Otevřete ji a projděte záložku **Policies** a **Parameters**.
-   - **Policy** > **Authoring** > **Assignments**, **Scope** = `AZ2-s01`: vidíte **AcmeSoft baseline (az2-s01)**
-     a **Corp – zákaz veřejných IP**. U baseline otevřete **Managed Identity** (System assigned).
-   - **Management groups** > `AZ2-s01` > **Access control (IAM)** > **Role assignments**: identita přiřazení má
-     role **Tag Contributor** a **Contributor**. Bez nich by Modify nemohl opravovat existující zdroje.
+### B2. Iniciativa AcmeSoft baseline
 
-**Alternativa v portálu pro přiřazení:** Policy > Assignments > **Assign initiative** > **Scope** `AZ2-s01` >
-**Initiative definition** AcmeSoft baseline > **Parameters** (Povolené regiony West Europe, North Europe) >
-**Remediation**: zaškrtněte **Create a Managed Identity**, typ System assigned, **System assigned identity location**
-West Europe > **Non-compliance messages** > **Review + create**.
+Soubor `landing-zone/az/baseline-definitions.json` vyjmenuje pět pravidel (tabulka v oddílu Řešení). Místo vaší
+přípony v něm stojí `{SUF}`, `sed` ji dosadí:
 
-Nové přiřazení začne platit asi za pět minut. Do té doby si v portálu projděte definici `acme-rg-costcenter-modify`
-a najděte v ní `roleDefinitionIds`.
+```bash
+az policy set-definition create --name acme-baseline --management-group $ROOT --display-name "AcmeSoft baseline" \
+  --params az/baseline-params.json \
+  --definitions "$(sed "s/{SUF}/$SUF/g" az/baseline-definitions.json)"
+az policy set-definition show --name acme-baseline --management-group $ROOT --query "length(policyDefinitions)"
+```
+
+Poslední příkaz vypíše `5`. Chyba `AuthorizationFailed` znamená jinou příponu (viz Pasti).
+
+### B3. Přiřazení s managed identity a role
+
+```bash
+az policy assignment create --name acme-baseline --display-name "AcmeSoft baseline (az2-$SUF)" \
+  --scope $MG/$ROOT --policy-set-definition $MG/$ROOT/providers/Microsoft.Authorization/policySetDefinitions/acme-baseline \
+  -p '{"allowedLocations":{"value":["westeurope","northeurope"]}}' \
+  --mi-system-assigned --location $LOC --identity-scope $MG/$ROOT --role "Tag Contributor"
+MI=$(az policy assignment show --name acme-baseline --scope $MG/$ROOT --query identity.principalId -o tsv)
+az role assignment create --assignee-object-id $MI --assignee-principal-type ServicePrincipal \
+  --role Contributor --scope $MG/$ROOT
+```
+
+`--mi-system-assigned` založí identitu přiřazení, `--identity-scope` a `--role` jí rovnou dají roli Tag Contributor
+(jednu roli). Druhou roli Contributor (pro `inheritCostCenter` na zdrojích) přidá `az role assignment create`. Bez rolí
+by Modify nemohl opravovat existující zdroje.
+
+### B4. Zákaz veřejných IP na Corp
+
+```bash
+az policy assignment create --name corp-deny-pip --display-name "Corp – zákaz veřejných IP" --scope $MG/az2-$SUF-corp \
+  --policy $MG/$ROOT/providers/Microsoft.Authorization/policyDefinitions/acme-deny-public-ip
+az policy assignment non-compliance-message create --name corp-deny-pip --scope $MG/az2-$SUF-corp \
+  --message "V Corp landing zone nejsou veřejné IP adresy povolené. Použijte Private Endpoint nebo publikaci přes hub. Výjimku schvaluje platformní tým."
+az policy assignment list --scope $MG/$ROOT --query "[].{nazev:name, rezim:enforcementMode}" -o table
+```
+
+Poslední příkaz vypíše `acme-baseline` v režimu `Default`. Přiřazení na Corp leží o patro níž a uvidíte ho
+s `--scope $MG/az2-$SUF-corp`.
+
+V portálu uvidíte:
+
+- **Policy** > **Definitions**, **Scope** `AZ2-s01`, **Type** Custom: dvě definice a iniciativu **AcmeSoft baseline**;
+- **Policy** > **Assignments**: **AcmeSoft baseline (az2-s01)** se záložkou **Managed Identity** a **Corp – zákaz veřejných IP**;
+- **Management groups** > `AZ2-s01` > **Access control (IAM)** > **Role assignments**: identita přiřazení s rolemi
+  **Tag Contributor** a **Contributor**.
+
+Nové přiřazení začne platit asi za pět minut. Do té doby si projděte výstup `cat` z kroku B1 a najděte v něm
+`roleDefinitionIds`.
+
+### Varianta Policy as Code (Terraform)
+
+Stejné definice, iniciativu, přiřazení a role zakládá Terraform ve složce `landing-zone/pravidla` ze stejných
+souborů JSON. V Cloud Shellu ho pustíte místo kroků B1 až B4 (ne po nich, objekty se stejným názvem by odmítl):
+
+```bash
+export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)   # azurerm chce předplatné
+cd $LZ/pravidla && terraform init
+terraform plan -var suffix=$SUF -out ws1.tfplan     # 7 zdrojů k vytvoření, nic nemění
+terraform apply ws1.tfplan
+```
 
 ## Část C – testy (20 min)
 
 ### C1. Deny: veřejná IP v Corp
 
 ```bash
-az group create --name rg-ws1-test-weu-$SUF --location westeurope \
+az group create --name rg-ws1-test-weu-$SUF --location $LOC \
   --tags CostCenter=CC-PLATFORM Owner=platform@acmesoft.example Environment=test Application=internal DataClass=internal
-az network public-ip create --resource-group rg-ws1-test-weu-$SUF --name pip-test-$SUF --sku Standard --location westeurope
+az network public-ip create --resource-group rg-ws1-test-weu-$SUF --name pip-test-$SUF --sku Standard --location $LOC
 ```
 
 Očekávaný výsledek je chyba `RequestDisallowedByPolicy` s vaší zprávou „V Corp landing zone nejsou veřejné IP adresy
@@ -203,60 +253,61 @@ Výstup obsahuje `"CostCenter": "CC-PLATFORM"` zděděný z resource group.
 ### C5. Compliance
 
 ```bash
-az policy state trigger-scan --resource-group rg-ws1-test-weu-$SUF --no-wait
-az policy state trigger-scan --resource-group rg-ws1-old-weu-$SUF --no-wait
+az policy state trigger-scan --no-wait
 ```
 
-Skenování běží několik minut (bez `--no-wait` by příkaz na jeho konec čekal). Mezitím pokračujte částí D. Pak v portálu **Policy** > **Compliance** > **AcmeSoft baseline (az2-s01)**:
-
-- `nsg-test-s01` je **Non-compliant** u pravidla `auditDiagnostics` (NSG nemá diagnostické nastavení);
-- `rg-ws1-old-weu-s01` je **Non-compliant** u `rgCostCenter` (vznikla před přiřazením, Modify ji sám neopraví).
-
-Totéž z příkazové řádky:
+Příkaz přepočítá celé předplatné, trvá to asi 8 minut (bez `--no-wait` by na konec čekal). Sken jen jedné resource group
+(`--resource-group`) nestačí: vyhodnotí zdroje v ní, ale ne skupinu samotnou, ta patří předplatnému. Mezitím
+pokračujte částí D. Pak:
 
 ```bash
 az policy state list --resource-group rg-ws1-old-weu-$SUF \
   --query "[].{policy:policyDefinitionReferenceId, state:complianceState}" -o table
+az policy state list --filter "complianceState eq 'NonCompliant' and policyAssignmentName eq 'acme-baseline'" \
+  --query "[].{zdroj:resourceId, policy:policyDefinitionReferenceId}" -o table
 ```
+
+- `rg-ws1-old-weu-s01` je **NonCompliant** u `rgCostCenter` (vznikla před přiřazením, Modify ji sám neopraví);
+- `nsg-test-s01` je **NonCompliant** u pravidla `auditDiagnostics` (NSG nemá diagnostické nastavení);
+- skutečné nálezy na zdrojích, které tu byly před pravidly: `rg-acmesoft-dev-weu-s01` (AcmeSoft z kurzu AZURE1)
+  nemá `CostCenter` a její Key Vault neposílá logy (`auditDiagnostics`). Podobně `NetworkWatcherRG`, kterou Azure
+  zakládá sám.
+
+V portálu uvidíte totéž v **Policy** > **Compliance** > **AcmeSoft baseline (az2-s01)**.
 
 ## Část D – náprava a výjimka (10 min)
 
 ### D1. Úloha nápravy (remediation task)
 
-**V portálu:** Policy > **Remediation** > záložka **Policies to remediate** > vyberte **AcmeSoft baseline (az2-s01)**
-a pravidlo `rgCostCenter` > **Remediate** > zaškrtněte **Re-evaluate resource compliance before remediating** > **Remediate**.
-
-**V Cloud Shellu:**
-
 ```bash
-BASELINE=$(az policy assignment show --name acme-baseline \
-  --scope /providers/Microsoft.Management/managementGroups/AZ2-$SUF --query id -o tsv)
+BASELINE=$(az policy assignment show --name acme-baseline --scope $MG/$ROOT --query id -o tsv)
 az policy remediation create --name rem-costcenter-$SUF --policy-assignment "$BASELINE" \
   --definition-reference-id rgCostCenter --resource-discovery-mode ReEvaluateCompliance
-az group show --name rg-ws1-old-weu-$SUF --query tags      # za pár minut CostCenter = CC-UNASSIGNED
+az policy remediation show --name rem-costcenter-$SUF --query provisioningState -o tsv
+az group show --name rg-ws1-old-weu-$SUF --query tags      # za 15 až 20 minut CostCenter = CC-UNASSIGNED
 ```
+
+`ReEvaluateCompliance` nechá před nápravou zdroje znovu vyhodnotit, nemusíte čekat na sken. Trvá to ale 15 až 20 minut
+(zkouška 5. 12. 2026: 17 minut), stav úlohy přejde z `Accepted` přes `Evaluating` a `Running` na `Succeeded`.
+Pokračujte výjimkou D2 a tag zkontrolujte na konci workshopu. Úloha opraví všechny resource groups předplatného
+bez tagu, tedy i `rg-acmesoft-dev-weu-s01` z AZURE1. V portálu uvidíte úlohu v **Policy** > **Remediation** >
+**Remediation tasks**.
 
 ### D2. Výjimka (exemption)
 
 Tým potřebuje na týden veřejnou IP pro test. Místo vypnutí pravidla dostane časově omezenou výjimku jen na svou
 resource group.
 
-**V portálu:** Policy > **Compliance** > **Corp – zákaz veřejných IP** > **Create exemption** > **Exemption scope**
-`rg-ws1-test-weu-s01` > **Exemption category** Waiver > **Expiration date** konec kurzu > **Review + create**.
-
-**V Cloud Shellu:**
-
 ```bash
-CORP=$(az policy assignment show --name corp-deny-pip \
-  --scope /providers/Microsoft.Management/managementGroups/az2-$SUF-corp --query id -o tsv)
+CORP=$(az policy assignment show --name corp-deny-pip --scope $MG/az2-$SUF-corp --query id -o tsv)
 az policy exemption create --name ex-pip-ws1-$SUF --resource-group rg-ws1-test-weu-$SUF \
   --policy-assignment "$CORP" --exemption-category Waiver --expires-on 2026-12-08T16:00:00Z \
   --display-name "Dočasná výjimka pro test veřejné IP" --description "Workshop 1, schválil platformní tým"
-az network public-ip create --resource-group rg-ws1-test-weu-$SUF --name pip-test-$SUF --sku Standard --location westeurope
+az network public-ip create --resource-group rg-ws1-test-weu-$SUF --name pip-test-$SUF --sku Standard --location $LOC
 az network public-ip delete --resource-group rg-ws1-test-weu-$SUF --name pip-test-$SUF
 ```
 
-Tentokrát se IP vytvoří. V Compliance je pak vaše resource group ve stavu **Exempt**.
+Tentokrát se IP vytvoří. V portálu uvidíte výjimku v **Policy** > **Exemptions** a v Compliance stav **Exempt**.
 
 ## Hotovo, když
 
@@ -280,17 +331,20 @@ Veřejnou IP při tom nezakládá. Zeptá se Azure Policy, jestli by ji povolila
 
 - **Test projde, i když by neměl.** Přiřazení ještě neplatí (asi pět minut) nebo předplatné ještě není v Corp.
   Ověřte Assignments a výstup `az account management-group show`.
-- **`AuthorizationFailed` při nasazení 02-policies.bicep.** Nasazujete na cizí nebo neexistující MG.
-  Ověřte ID své skupiny: Management groups > `AZ2-s01` > Overview > ID.
-- **`ManagementGroupNotFound` nebo `az2-s01-corp` was not found.** Skupina vznikla před chvílí a ještě se nepropsala.
-  Počkejte dvě až tři minuty a nasaďte `02-policies.bicep` znovu, šablona jde spouštět opakovaně.
-- **`RoleAssignmentUpdateNotPermitted` při opakovaném nasazení.** Někdo smazal přiřazení `acme-baseline`, ale role jeho
-  staré identity zůstaly. Do `main.bicepparam` přidejte řádek `param pokus = '2'` a nasaďte znovu, role pro novou
-  identitu pak dostanou nové názvy.
+- **`AuthorizationFailed` u příkazů s `--management-group $ROOT` nebo `--scope $MG/$ROOT`.** Máte jinou příponu, nebo
+  vaše skupina nemá ID `AZ2-s01`. Ověřte `echo $ROOT` a `az account management-group list --query "[].name" -o tsv`.
+- **Proměnné jsou prázdné.** Cloud Shell po odpojení zapomene `SUF`, `ROOT`, `MG` a `LZ`. Načtěte znovu
+  `source ~/azure2-kurz/labs/promenne.sh s01`.
+- **`The policy definition … could not be found` u `set-definition create` nebo `assignment create`.** Definice vznikla
+  před chvílí, nebo `sed` nedosadil příponu (`echo $SUF`). Počkejte minutu a příkaz zopakujte.
+- **`PrincipalNotFound` u `az role assignment create`.** Identita přiřazení vznikla před pár sekundami a Entra ID ji ještě
+  nezná. Počkejte půl minuty a příkaz zopakujte.
+- **`… already exists` nebo přepsaný objekt.** `az policy … create` se stejným názvem objekt přepíše, `terraform apply`
+  ho odmítne. Variantu Terraform proto pouštějte jen na čisté `AZ2-s01` (po `uklid.sh`).
 - **Nejde založit podskupina (`AuthorizationFailed`).** V tenantu je zapnuté Require write permissions for creating new
   management groups. Řekněte to lektorovi, vypíná se v nastavení kořenové skupiny.
-- **Role assignment selže s chybou podmínky.** Smíte přidělit Tag Contributor a Contributor, ne Owner nebo User Access
-  Administrator. Definice Modify proto používá Tag Contributor, nikdy ne Owner.
+- **Role assignment selže s chybou podmínky.** Smíte přidělit Tag Contributor a Contributor, Owner ani User Access
+  Administrator ne. Definice Modify proto používá Tag Contributor.
 - **Modify neopravil starou resource group.** Správně, Modify mění jen vytvářené a měněné zdroje. Existující opraví
   úloha nápravy.
 - **Compliance je prázdná nebo „Not started“.** Vyhodnocení běží asynchronně, spusťte `az policy state trigger-scan`
@@ -303,18 +357,33 @@ Když lektor oznámí, že pracujete všichni v jednom `AZURE-TRAIN-01`, předpl
 hierarchii management groups si postavit můžete). Ve sdíleném předplatném přiřaďte iniciativu na svou resource group:
 
 ```bash
-cd ~/azure2-kurz/landing-zone
-az deployment sub create --location westeurope --name ws1-shared-$SUF \
-  --template-file shared/rg-variant.bicep --parameters suffix=$SUF
+RG=rg-ws1-test-weu-$SUF; SUB_ID=$(az account show --query id -o tsv)
+az group create --name $RG --location $LOC \
+  --tags CostCenter=CC-PLATFORM Owner=platform@acmesoft.example Environment=test Application=internal DataClass=internal
+for d in acme-rg-costcenter-modify:All acme-deny-public-ip:Indexed; do
+  az policy definition create --name ${d%%:*}-$SUF --mode ${d##*:} --display-name "${d%%:*} ($SUF)" \
+    --rules $LZ/policies/${d%%:*}.rules.json --params $LZ/policies/${d%%:*}.params.json
+done
+az policy set-definition create --name acme-baseline-$SUF --display-name "AcmeSoft baseline ($SUF, sdílené předplatné)" \
+  --params $LZ/az/baseline-params.json \
+  --definitions "$(sed "s/{SUF}/$SUF/g; s/{SUB}/$SUB_ID/g" $LZ/az/sdilene-definitions.json)"
+az policy assignment create --name acme-baseline-$SUF --resource-group $RG \
+  --policy-set-definition /subscriptions/$SUB_ID/providers/Microsoft.Authorization/policySetDefinitions/acme-baseline-$SUF \
+  -p '{"allowedLocations":{"value":["westeurope","northeurope"]}}' \
+  --mi-system-assigned --location $LOC --identity-scope /subscriptions/$SUB_ID/resourceGroups/$RG --role "Tag Contributor"
+MI=$(az policy assignment show --name acme-baseline-$SUF --resource-group $RG --query identity.principalId -o tsv)
+az role assignment create --assignee-object-id $MI --assignee-principal-type ServicePrincipal \
+  --role Contributor --scope /subscriptions/$SUB_ID/resourceGroups/$RG
 ```
 
-Šablona uloží definice na předplatné s vaší příponou (`acme-baseline-s01`), založí `rg-ws1-test-weu-s01`
-a přiřadí na ni iniciativu včetně zákazu veřejné IP. Nasazení na úrovni předplatného potřebuje roli Owner
-s podmínkou na předplatném. Když skončí chybou `AuthorizationFailed`, řekněte si lektorovi o přiřazení role.
+Příkazy uloží definice a iniciativu na předplatné s vaší příponou (`acme-baseline-s01`), založí `rg-ws1-test-weu-s01`
+a přiřadí na ni iniciativu včetně zákazu veřejné IP (`sdilene-definitions.json` má navíc pravidlo `denyPublicIp`). Definice na předplatném a role pro identitu potřebují roli Owner
+s podmínkou na předplatném. Když příkaz skončí chybou `AuthorizationFailed`, řekněte si lektorovi o přiřazení role.
 
 Testy C1, C2 (s `--resource-group` místo nové resource group, například
-`az storage account create … --location eastus`), C4 a C5 dělejte jen v této resource group (v C5 jen první
-`trigger-scan`). Test C3 (Modify na resource group) a D1 ve sdílené variantě vynechte, protože přiřazení
+`az storage account create … --location eastus`), C4 a C5 dělejte jen v této resource group (v C5 stačí
+`az policy state trigger-scan --resource-group rg-ws1-test-weu-$SUF --no-wait` a druhý výpis s
+`--resource-group rg-ws1-test-weu-$SUF`). Test C3 (Modify na resource group) a D1 ve sdílené variantě vynechte, protože přiřazení
 na resource group nehlídá vznik nových resource groups. Výjimka D2 míří na pravidlo `denyPublicIp` uvnitř vašeho
 přiřazení:
 
@@ -345,8 +414,7 @@ Zákaz veřejných IP v Corp by blokoval NAT Gateway nebo veřejnou IP v pozděj
 přepněte přiřazení na pouhé vyhodnocování:
 
 ```bash
-az policy assignment update --name corp-deny-pip \
-  --scope /providers/Microsoft.Management/managementGroups/az2-$SUF-corp --enforcement-mode DoNotEnforce
+az policy assignment update --name corp-deny-pip --scope $MG/az2-$SUF-corp --enforcement-mode DoNotEnforce
 ```
 
 **Po kurzu** uklidí tentýž skript i pravidla a hierarchii. Nejdřív bez `--provest` a seznam si přečtěte:
@@ -362,7 +430,12 @@ Na pořadí záleží a skript ho drží:
 2. předplatné se vrátí z `az2-s01-corp` do `AZ2-s01`. Když přesun selže, skript skončí a hierarchii nechá být;
 3. role managed identity, teprve potom přiřazení politik (opačně by po smazané identitě zůstaly osiřelé role);
 4. iniciativa, potom definice;
-5. management groups od nejnižší úrovně.
+5. management groups od nejnižší úrovně;
+6. místní stav Terraformu ve složkách `hierarchie` a `pravidla` (jen po variantě Policy as Code), jen když vše
+   předtím prošlo bez chyby.
+
+Skript maže příkazy `az` podle názvů, takže uklidí objekty z kroků az, z Terraformu i naklikané v portálu.
+`terraform destroy` by předplatné z Corp nevrátil a skupinu, ve které předplatné leží, Azure smazat odmítne.
 
 Skript maže jen objekty vyjmenované podle přesného názvu s vaší příponou. Skupiny `AZ2` a `AZ2-s01` ani pojistku lektora
 nemaže. Předplatné po kurzu ruší lektor. Když smazání skupiny napoprvé nevyjde, spusťte skript znovu za 30 minut,
@@ -370,7 +443,7 @@ tak dlouho může Azure držet starou podobu hierarchie v mezipaměti.
 
 ## Řešení
 
-Celé řešení postaví jedním během skript. Na nic se neptá, jde pustit opakovaně a trvá asi 15 minut, protože čeká, až pravidla
+Celé řešení postaví jedním během skript se stejnými příkazy az jako části A až D (hierarchie, přesun předplatného, definice, iniciativa, přiřazení, testy, náprava a výjimka). Na nic se neptá, jde pustit opakovaně a trvá asi 15 minut, protože čeká, až pravidla
 začnou platit. Na konci řekne, kdy má smysl `overeni.sh`:
 
 ```bash

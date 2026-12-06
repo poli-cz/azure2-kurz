@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Mini-lab 8: smaže budget a export na resource group rg-finops-sXX a potom celou skupinu.
+# Mini-lab 8: smaže budget a export na resource group rg-finops-sXX, potom celou skupinu a nakonec místní stav
+# Terraformu ve finops/terraform, aby další terraform apply začínal od nuly.
 # Budgety na předplatném (patří lektorovi) skript nečte ani nemaže.
 #   bash labs/08-finops/uklid.sh s01               vypíše, co by smazal
 #   bash labs/08-finops/uklid.sh s01 --provest     opravdu maže
@@ -18,5 +19,8 @@ smaz_rest() {
 smaz_rest "budget budget-finops-$SUF" "$ARM/Microsoft.Consumption/budgets/budget-finops-$SUF?api-version=2024-08-01"
 smaz_rest "export focus-daily-$SUF" "$ARM/Microsoft.CostManagement/exports/focus-daily-$SUF?api-version=2025-03-01"
 smaz_rg "$RG"
+TF="$(cd "$(dirname "$0")/../../finops/terraform" && pwd)"
+if [ -f "$TF/terraform.tfstate" ]; then smaz "místní stav Terraformu v $TF" rm -f "$TF/terraform.tfstate" "$TF/terraform.tfstate.backup"
+else info "místní stav Terraformu neexistuje, není co mazat"; fi
 
 uklid_souhrn

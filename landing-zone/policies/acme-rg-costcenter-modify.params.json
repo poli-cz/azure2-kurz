@@ -1,0 +1,29 @@
+{
+  "tagName": {
+    "type": "String",
+    "defaultValue": "CostCenter",
+    "metadata": {
+      "displayName": "Název tagu",
+      "description": "Tag, který musí mít každá resource group."
+    }
+  },
+  "tagValue": {
+    "type": "String",
+    "defaultValue": "CC-UNASSIGNED",
+    "metadata": {
+      "displayName": "Výchozí hodnota",
+      "description": "Hodnota, kterou politika doplní, když tag chybí. V nákladech se pak ukáže jako nepřiřazená."
+    }
+  },
+  "effect": {
+    "type": "String",
+    "defaultValue": "Modify",
+    "allowedValues": [
+      "Modify",
+      "Disabled"
+    ],
+    "metadata": {
+      "displayName": "Efekt"
+    }
+  }
+}

@@ -10,4 +10,5 @@ bezi=$(az rest --method get --url "$EXP/executions?api-version=2024-01-01" \
   --query "length(value[?properties.stoppedAt==null])" -o tsv 2>/dev/null)
 case "$bezi" in ''|0) ;; *) smaz "běh experimentu exp-dns-$SUF (zrušení)" az rest --method post --url "$EXP/cancel?api-version=2024-01-01" -o none ;; esac
 smaz_rg "$RG"
+info "pokud jste zkoušeli i dr/chaos v Terraformu, jeho lokální stav (terraform.tfstate) je po úklidu neplatný, smažte ho"
 uklid_souhrn

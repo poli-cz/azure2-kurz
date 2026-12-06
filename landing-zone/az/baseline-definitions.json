@@ -1,0 +1,56 @@
+[
+  {
+    "policyDefinitionReferenceId": "allowedLocations",
+    "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/e56962a6-4747-49cd-b67b-bf8b01975c4c",
+    "parameters": {
+      "listOfAllowedLocations": {
+        "value": "[parameters('allowedLocations')]"
+      }
+    }
+  },
+  {
+    "policyDefinitionReferenceId": "allowedLocationsRg",
+    "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/e765b5de-1225-4ba3-bd56-1ac6695af988",
+    "parameters": {
+      "listOfAllowedLocations": {
+        "value": "[parameters('allowedLocations')]"
+      }
+    }
+  },
+  {
+    "policyDefinitionReferenceId": "rgCostCenter",
+    "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/AZ2-{SUF}/providers/Microsoft.Authorization/policyDefinitions/acme-rg-costcenter-modify",
+    "parameters": {
+      "tagName": {
+        "value": "CostCenter"
+      },
+      "tagValue": {
+        "value": "[parameters('costCenterDefault')]"
+      }
+    }
+  },
+  {
+    "policyDefinitionReferenceId": "inheritCostCenter",
+    "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/ea3f2387-9b95-492a-a190-fcdc54f7b070",
+    "parameters": {
+      "tagName": {
+        "value": "CostCenter"
+      }
+    }
+  },
+  {
+    "policyDefinitionReferenceId": "auditDiagnostics",
+    "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/7f89b1eb-583c-429a-8828-af049802c1d9",
+    "parameters": {
+      "listOfResourceTypes": {
+        "value": "[parameters('diagnosticResourceTypes')]"
+      },
+      "logsEnabled": {
+        "value": true
+      },
+      "metricsEnabled": {
+        "value": false
+      }
+    }
+  }
+]
