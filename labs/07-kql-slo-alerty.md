@@ -36,10 +36,6 @@ done
 
 Když provider chybí, zaregistruje ho `az provider register -n Microsoft.AlertsManagement` (trvá několik minut).
 
-**Sdílené předplatné:** Activity log teče jen do workspace jednoho z vás. Alert mu dejte jako Scope, všechny zdroje
-zakládejte se svou příponou a v dotazu alertu filtrujte svůj účet. Skripty pak pouštějte s `LAB_RG` a `LAB_WS`
-podle vlastníka, například `LAB_RG=rg-sentinel-s02 LAB_WS=law-sentinel-s02 bash labs/07-kql-slo-alerty/overeni.sh s01`.
-
 ## Časový plán
 
 Alert stavíte jako první, protože dvě věci běží na pozadí: Activity log dorazí do workspace za 3 až 20 minut a nová
@@ -73,9 +69,8 @@ az extension add -n log-analytics
 ```
 
 Blok spusťte znovu po každém otevření Cloud Shellu. `WS_ID` je ID prostředku (pro alert), `WSID` je ID workspace
-pro dotazy, `TAGY` (z `promenne.sh`) jsou povinné tagy AcmeSoft. Ve sdíleném předplatném nastavte `RG` a `WS` na workspace
-kolegy. Rozšíření (log search alerty, processing rules, dotazy) az nainstaluje jednou za session
-Cloud Shellu, při opakování jen ohlásí, že už jsou nainstalovaná.
+pro dotazy, `TAGY` (z `promenne.sh`) jsou povinné tagy AcmeSoft. Rozšíření (log search alerty, processing rules,
+dotazy) az nainstaluje jednou za session Cloud Shellu, při opakování jen ohlásí, že už jsou nainstalovaná.
 
 ### Část A – alert a první test
 

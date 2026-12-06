@@ -16,7 +16,7 @@ Pipeline, které tento kód nasazují, jsou v [`../pipelines/`](../pipelines/), 
 
 | Zdroj | Název (účastník s01) | Poznámka |
 |---|---|---|
-| Resource groups | `rg-hub-prod-weu-s01`, `rg-erp-prod-weu-s01`, `rg-eshop-prod-weu-s01`, `rg-data-prod-weu-s01` | ve sdíleném předplatném jen vaše jedna RG |
+| Resource groups | `rg-hub-prod-weu-s01`, `rg-erp-prod-weu-s01`, `rg-eshop-prod-weu-s01`, `rg-data-prod-weu-s01` | – |
 | Hub | `vnet-hub-weu-s01` 10.0.0.0/22 | AzureFirewallSubnet, GatewaySubnet, AzureBastionSubnet, snet-dns-in, snet-dns-out |
 | Spoky | `vnet-erp-prod-weu-s01`, `vnet-eshop-prod-weu-s01`, `vnet-data-prod-weu-s01` | podsítě `snet-app`, `snet-pep` |
 | NSG | `nsg-<síť>-<podsíť>` | na každé běžné podsíti, bez pravidel (platí výchozí pravidla) |
@@ -42,8 +42,6 @@ terraform apply tfplan
 ```
 
 Před spuštěním v `s01.tfvars` přepište příponu `s01` na své číslo.
-**Sdílené předplatné:** vyplňte `single_resource_group` názvem své resource group, vše se pak nasadí do ní
-a stačí role Contributor na této RG.
 
 Terraform bez souboru `backend_override.tf` čeká vzdálený stav: zkopírujte `backend.hcl.example` do `backend.hcl`,
 účet úložiště vytvoří skript [`../pipelines/github-actions/setup-oidc.sh`](../pipelines/github-actions/setup-oidc.sh).
@@ -66,5 +64,3 @@ terraform destroy -var-file=s01.tfvars
 # nebo bez stavu: smažte resource groups
 for rg in hub erp eshop data; do az group delete -n rg-$rg-prod-weu-s01 --yes --no-wait; done
 ```
-
-Ve sdíleném předplatném mažte jen sítě ve své RG (`az network vnet delete …`), samotnou RG nechte.

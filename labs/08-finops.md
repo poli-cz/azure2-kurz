@@ -27,7 +27,7 @@ done
 
 ## Výchozí stav
 
-- Máte své předplatné `AZURE-TRAIN-XX` (nebo sdílené `AZURE-TRAIN-01`), region West Europe.
+- Máte své předplatné `AZURE-TRAIN-XX` pod svou management group `AZ2-sXX`, region West Europe.
 - Na předplatném může být budget lektora. **Neměňte ho a nemažte.** Vytvoříte si vlastní na své resource group.
 - V Cloud Shellu máte naklonované repo kurzu (`labs/00-priprava.md`), tedy `~/azure2-kurz`.
 - Iniciativa AcmeSoft baseline z Workshopu 1 dědí tag `CostCenter`. Cvičení proto dědí jiný tag, `Application`, aby bylo
@@ -259,7 +259,6 @@ LAB_BEZ_BUDGETU=1 bash ~/azure2-kurz/labs/08-finops/overeni.sh s01     # když j
 - **E-mail nepřišel.** Upozornění odesílá `azure-noreply@microsoft.com`, podívejte se do spamu. Budget se vyhodnocuje
   jednou za 24 hodin, během cvičení žádný e-mail nečekejte.
 - **Kalkulačka hlásí 429.** Retail Prices API omezuje počet dotazů, když ho volá celá třída. Skript to zkusí znovu sám.
-- **Sdílené předplatné.** Ve sdíleném předplatném přiřaďte politiku i budget na svou resource group, tak jak je popsáno výše.
 
 ## Úklid
 

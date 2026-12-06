@@ -21,7 +21,6 @@ jsou příkazy az v Cloud Shellu (Bash), portál slouží jen ke kontrole. V tex
 | Role | Owner s podmínkou na `AZ2-s01` (zakládání definic a přiřazení, role Tag Contributor pro identitu přiřazení) |
 | Resource providery | `Microsoft.PolicyInsights` (registruje lektor předem) |
 | Region a kvóty | West Europe, nic se neplatí, žádná kvóta |
-| Sdílené předplatné | Mini-lab nedělejte, jen sledujte lektora. Přiřazení více lidí na tentýž tag by si navzájem odporovala. |
 
 ## Cíl
 

@@ -55,7 +55,6 @@ python3 kalkulacka/ri-vs-sp.py Standard_D4s_v5
   Terraform s `-var create_budget=false` (vznikne politika a action group) a pracujte s ukázkovými daty (`simulace.py`, `showback.py`).
 - Export FOCUS a dědění tagů v Cost Management podporují jen některé typy smluv (EA, MCA); u jiných předplatných
   použijte export typu Cost and usage details (actual).
-- Ve sdíleném předplatném vše přiřazujte jen na svou resource group.
 
 ## Úklid
 

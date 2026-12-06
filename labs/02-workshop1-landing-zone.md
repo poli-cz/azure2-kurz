@@ -351,54 +351,6 @@ Veřejnou IP při tom nezakládá. Zeptá se Azure Policy, jestli by ji povolila
   a počkejte.
 - **Management group nejde smazat.** Nejdřív z ní přesuňte předplatné a smažte podřízené skupiny.
 
-## Varianta pro sdílené předplatné
-
-Když lektor oznámí, že pracujete všichni v jednom `AZURE-TRAIN-01`, předplatné nepřesouváte (Část A3 vynechte,
-hierarchii management groups si postavit můžete). Ve sdíleném předplatném přiřaďte iniciativu na svou resource group:
-
-```bash
-RG=rg-ws1-test-weu-$SUF; SUB_ID=$(az account show --query id -o tsv)
-az group create --name $RG --location $LOC \
-  --tags CostCenter=CC-PLATFORM Owner=platform@acmesoft.example Environment=test Application=internal DataClass=internal
-for d in acme-rg-costcenter-modify:All acme-deny-public-ip:Indexed; do
-  az policy definition create --name ${d%%:*}-$SUF --mode ${d##*:} --display-name "${d%%:*} ($SUF)" \
-    --rules $LZ/policies/${d%%:*}.rules.json --params $LZ/policies/${d%%:*}.params.json
-done
-az policy set-definition create --name acme-baseline-$SUF --display-name "AcmeSoft baseline ($SUF, sdílené předplatné)" \
-  --params $LZ/az/baseline-params.json \
-  --definitions "$(sed "s/{SUF}/$SUF/g; s/{SUB}/$SUB_ID/g" $LZ/az/sdilene-definitions.json)"
-az policy assignment create --name acme-baseline-$SUF --resource-group $RG \
-  --policy-set-definition /subscriptions/$SUB_ID/providers/Microsoft.Authorization/policySetDefinitions/acme-baseline-$SUF \
-  -p '{"allowedLocations":{"value":["westeurope","northeurope"]}}' \
-  --mi-system-assigned --location $LOC --identity-scope /subscriptions/$SUB_ID/resourceGroups/$RG --role "Tag Contributor"
-MI=$(az policy assignment show --name acme-baseline-$SUF --resource-group $RG --query identity.principalId -o tsv)
-az role assignment create --assignee-object-id $MI --assignee-principal-type ServicePrincipal \
-  --role Contributor --scope /subscriptions/$SUB_ID/resourceGroups/$RG
-```
-
-Příkazy uloží definice a iniciativu na předplatné s vaší příponou (`acme-baseline-s01`), založí `rg-ws1-test-weu-s01`
-a přiřadí na ni iniciativu včetně zákazu veřejné IP (`sdilene-definitions.json` má navíc pravidlo `denyPublicIp`). Definice na předplatném a role pro identitu potřebují roli Owner
-s podmínkou na předplatném. Když příkaz skončí chybou `AuthorizationFailed`, řekněte si lektorovi o přiřazení role.
-
-Testy C1, C2 (s `--resource-group` místo nové resource group, například
-`az storage account create … --location eastus`), C4 a C5 dělejte jen v této resource group (v C5 stačí
-`az policy state trigger-scan --resource-group rg-ws1-test-weu-$SUF --no-wait` a druhý výpis s
-`--resource-group rg-ws1-test-weu-$SUF`). Test C3 (Modify na resource group) a D1 ve sdílené variantě vynechte, protože přiřazení
-na resource group nehlídá vznik nových resource groups. Výjimka D2 míří na pravidlo `denyPublicIp` uvnitř vašeho
-přiřazení:
-
-```bash
-ASG=$(az policy assignment show --name acme-baseline-$SUF --resource-group rg-ws1-test-weu-$SUF --query id -o tsv)
-az policy exemption create --name ex-pip-ws1-$SUF --resource-group rg-ws1-test-weu-$SUF \
-  --policy-assignment "$ASG" --policy-definition-reference-ids denyPublicIp \
-  --exemption-category Waiver --expires-on 2026-12-08T16:00:00Z
-az network public-ip create --resource-group rg-ws1-test-weu-$SUF --name pip-test-$SUF --sku Standard --location westeurope
-az network public-ip delete --resource-group rg-ws1-test-weu-$SUF --name pip-test-$SUF
-```
-
-Skripty `overeni.sh` a `uklid.sh` sdílenou variantu poznají samy. Úklid smaže přiřazení, vaši resource group a definice
-s vaší příponou, cizích se nedotkne.
-
 ## Úklid
 
 **Po workshopu** smažte jen testovací resource groups. Hierarchii a přiřazení **nechte** do konce kurzu, další cvičení na
@@ -451,7 +403,7 @@ cd ~/azure2-kurz
 bash labs/02-workshop1-landing-zone/nasad.sh $SUF --sub "$SUB"
 ```
 
-Skript přesune jen předplatné, které už leží pod vaší `AZ2-s01`. Ve sdíleném předplatném před příkaz napište `LAB_SDILENE=1`.
+Skript přesune jen předplatné, které už leží pod vaší `AZ2-s01`.
 
 ### Návrh na papír
 

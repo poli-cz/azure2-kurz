@@ -19,8 +19,7 @@ nevkládejte.
 
 ## Výchozí stav
 
-- Máte předplatné `AZURE-TRAIN-XX`, nebo sdílené `AZURE-TRAIN-01`. Ve sdíleném je kvóta společná, všude proto nastavte
-  kapacitu 5 místo 10.
+- Máte své předplatné `AZURE-TRAIN-XX` pod svou management group `AZ2-sXX`.
 - Pojistka lektora (Azure Policy) povoluje jen West Europe a North Europe. Foundry nezakazuje.
 
 ## Cíl
@@ -53,7 +52,7 @@ otevíráte jen pro kontrolu výsledku a test v playgroundu.
 source ~/azure2-kurz/labs/promenne.sh s01   # SUF, LOC, SUB_ID; po otevření Cloud Shellu znovu
 RG=rg-foundry-$SUF
 ACC=aif-asistent-$SUF-$RANDOM             # jméno musí být jedinečné na celém světě
-KAP=10                                    # tisíce tokenů za minutu, ve sdíleném předplatném 5
+KAP=10                                    # tisíce tokenů za minutu
 az rest --method get --query properties.currentTierName -o tsv \
   --url "https://management.azure.com/subscriptions/$SUB_ID/providers/Microsoft.CognitiveServices/quotaTiers/default?api-version=2025-10-01-preview"
 ```
@@ -150,7 +149,7 @@ a pokračujte instalací balíčků z kroku 4. Skript `overeni.sh` v této varia
 
 | Co vidíte | Proč a co s tím |
 |---|---|
-| Nasazení modelu hlásí nedostatečnou kvótu | Předplatné je ve Free Tier, nebo kapacitu spotřebovali kolegové. Snižte `KAP`, jinak použijte model lektora. |
+| Nasazení modelu hlásí nedostatečnou kvótu | Předplatné je ve Free Tier. Snižte `KAP`, jinak použijte model lektora. |
 | `401` nebo `403` ze skriptu | Role Foundry User se projeví až za několik minut. Počkejte a zkuste to znovu. |
 | Skript v Cloud Shellu nezíská token | Spusťte `az login --use-device-code` a příkaz opakujte. |
 | `429` | Překročili jste limit za minutu. Knihovna to dvakrát zkusí sama, pak minutu počkejte. |

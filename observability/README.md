@@ -31,7 +31,7 @@ terraform apply -var suffix=s01 -var email_address=vas.email@example.com
 
 Místo `-var` můžete zkopírovat `terraform.tfvars.example` na `terraform.tfvars` a upravit ho.
 Pracujete pod jiným účtem než `student01`? Přidejte `-var caller_prefix=<začátek vašeho přihlašovacího jména>`, jinak alert
-vaše mazání nezachytí. Ve sdíleném workspace přidejte `-var resource_group_name=… -var workspace_name=…`.
+vaše mazání nezachytí.
 Okno údržby začne 35 minut po prvním nasazení a skončí za tři hodiny. Další `apply` ho neposune, nové okno založí
 `terraform apply -replace=azurerm_monitor_alert_processing_rule_suppression.maintenance -var …`.
 

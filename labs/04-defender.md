@@ -144,8 +144,6 @@ az policy state list --policy-assignment SecurityCenterBuiltIn --filter "complia
 V portálu uvidíte: **Policy › Compliance › ASC Default (subscription: …)**, záložka **Controls** se stejnými kontrolami.
 Stránka **Defender for Cloud › Regulatory compliance** potřebuje placený plán, ten nezapínejte.
 
-**Ve sdíleném předplatném** (záložní varianta, `AZURE-TRAIN-01` pro více účastníků) přidejte do dotazu z kroku 3 před `summarize` řádek `| where id contains 'rg-vase-skupina-s01'` s názvem své resource group a v kroku 4 berte jen zdroje své resource group.
-
 ## Hotovo, když
 
 - máte zapsané secure score a tři nálezy s popisem, nápravou a dotčenými zdroji,

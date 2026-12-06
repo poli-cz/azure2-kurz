@@ -20,9 +20,6 @@ bash 99-uklid.sh s01         # smaže resource group rg-net-lab-s01
 
 Místo `s01` napište svou příponu. Skript `00-promenne.sh` drží společné názvy a jednou vygeneruje jedinečný název
 storage accountu (`stlabs01` a šest náhodných znaků), uloží ho do souboru `.st-s01` a další skripty ho čtou.
-Ve sdíleném předplatném pracujete jen ve své resource group `rg-net-lab-s01`, kterou si skript sám založí
-(nebo ji připravil lektor). Kvóta 5 VM Standard_B2s_v2 je tam společná, `02-vm.sh` spouštějí jen dvě skupiny
-určené lektorem.
 
 ## Co se vytvoří
 
@@ -52,9 +49,6 @@ poplatkem; za 40 minut cvičení to jsou centy. Sítě a peering ve stejném reg
 ```bash
 bash 99-uklid.sh s01
 ```
-
-Pokud vaši RG ve sdíleném předplatném založil lektor, `99-uklid.sh` nespouštějte a smažte jen VM, disky,
-síťová rozhraní, endpoint, DNS zónu, storage account a sítě v ní.
 
 ## Firewall a UDR
 

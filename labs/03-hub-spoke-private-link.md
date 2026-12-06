@@ -9,22 +9,18 @@ Všechny kroky jsou příkazy az pro Cloud Shell (Bash), portál slouží jen ke
 
 ## Výchozí stav
 
-- Máte své předplatné `AZURE-TRAIN-XX` (nebo sdílené `AZURE-TRAIN-01`), region West Europe.
-- Ve sdíleném předplatném pracujete jen ve své resource group `rg-net-lab-s01`.
+- Máte své předplatné `AZURE-TRAIN-XX` pod svou management group `AZ2-sXX`, region West Europe.
 - Subnety zakládáte jako privátní, VM tedy nemají přístup do internetu. Testy uvnitř VM spouštíte
   příkazem `az vm run-command invoke`, SSH ani veřejná IP nejsou potřeba.
 - Azure Firewall Basic a VPN Gateway jsou jen ukázka lektora (VPN Gateway a SKU firewallu Standard a Premium blokuje
   pojistka na MG AZ2). Route tables na firewall bez firewallu nemají smysl, proto je lab nezakládá.
 - Pokud platí vaše iniciativa z Workshopu 1, dávejte zdrojům povinné tagy AcmeSoft a nepřidávejte veřejné IP.
-- Ve sdíleném předplatném je kvóta 10 vCPU řady Bsv2 společná, tedy nejvýš 5 VM Standard_B2s_v2 pro všechny.
-  Lab zakládá dvě VM, proto VM (krok 4) a testy dělají jen dvě skupiny určené lektorem, ostatní postaví sítě
-  a Private Endpoint a testy sledují u nich.
 
 ## Předpoklady
 
 | Co | Jak to ověřit v Cloud Shellu |
 |---|---|
-| role **Owner** nebo **Contributor** na předplatném (ve sdílené variantě na vlastní resource group) | `az role assignment list --assignee $(az ad signed-in-user show --query id -o tsv) --all --include-groups -o table` |
+| role **Owner** nebo **Contributor** na předplatném | `az role assignment list --assignee $(az ad signed-in-user show --query id -o tsv) --all --include-groups -o table` |
 | zaregistrované providery `Microsoft.Network`, `Microsoft.Compute` a `Microsoft.Storage` | `az provider show -n Microsoft.Compute --query registrationState -o tsv` vrátí `Registered` |
 | volné 4 vCPU řady Bsv2 ve West Europe (limit je 10) | `az vm list-usage -l westeurope --query "[?name.value=='standardBsv2Family'].{limit:limit, pouzito:currentValue}" -o table` |
 | region **West Europe** | v North Europe je kvóta řady Bsv2 nulová a VM tam nevznikne |
@@ -74,8 +70,6 @@ ZONE=privatelink.blob.core.windows.net
 ```
 
 ### 1. Resource group
-
-Ve sdíleném předplatném ji mohl založit lektor, pak krok přeskočte.
 
 ```bash
 az group create -n $RG -l $LOC --tags "${TAGS[@]}" -o none
@@ -264,9 +258,7 @@ bash labs/03-hub-spoke-private-link/uklid.sh s01 --provest    # smaže resource 
 ```
 
 Pokud chcete výsledek ukázat ještě zítra, VM aspoň zastavte (`az vm deallocate -g $RG -n $VM_ERP`, stav `Stopped (deallocated)`), platit pak
-budete jen disky a endpoint. Ve sdíleném předplatném smažte svou `rg-net-lab-s01`. Pokud ji ale založil lektor
-a máte roli jen na ní, smažte jen zdroje v ní (VM, disky, síťová rozhraní, endpoint, sítě, zónu, storage)
-a skupinu nechte, `uklid.sh --provest` ani `99-uklid.sh` v tom případě nespouštějte.
+budete jen disky a endpoint.
 
 ## Řešení
 

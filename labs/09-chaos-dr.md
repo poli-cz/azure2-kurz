@@ -10,7 +10,6 @@ Kód k cvičení je ve složce [`dr/`](../dr/README.md). Ve všech názvech nahr
 
 - Jste Owner svého předplatného `AZURE-TRAIN-XX` (přes podmíněnou roli na `AZ2-s01`) a máte otevřený Cloud Shell
   s naklonovaným repem kurzu (`labs/00-priprava.md`).
-- Ve sdíleném předplatném pracujte jen ve své resource group `rg-chaos-s01`.
 - Lab je na předchozích cvičeních nezávislý a nepotřebuje žádnou VM.
 
 ## Předpoklady

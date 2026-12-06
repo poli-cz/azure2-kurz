@@ -183,9 +183,6 @@ az role assignment create --role Contributor --assignee-principal-type ServicePr
 V portálu uvidíte **Managed Identities › mi-github-hubspoke-weu-s01 › Settings › Federated credentials** tři záznamy
 a v **Subscriptions › Access control (IAM) › Role assignments** roli Contributor pro tuto identitu.
 
-**Ve sdíleném předplatném** přidejte skriptu třetí parametr s názvem své RG
-(`./setup-oidc.sh s01 <účet>/azure2-kurz <vaše-rg>`): role pak platí jen na vaši RG. s `single_resource_group = "<vaše-rg>"` v `s01.tfvars` Terraform zakládá vše jen ve vaší RG a role na ní stačí.
-
 **Přesun stavu do Azure Storage.** Pipeline musí vidět stejný stav jako vy, jinak by síť chtěla založit znovu.
 V Cloud Shellu (hodnotu `TFSTATE_SA` vypsal skript):
 
@@ -283,8 +280,8 @@ Síť z části A kontroluje vždy. Stav v Azure Storage a pipeline (části C a
 - **Úloha nečeká na schválení:** Required reviewers jsou na plánech GitHub Free, Pro a Team jen ve veřejných repech.
   Repo nechte veřejné (v něm žádné tajemství není).
 - **`AADSTS70021`** hned po vytvoření federovaného přihlášení: propagace trvá několik minut, spusťte znovu.
-- **`AuthorizationFailed` při plan nebo apply**: chybí role Contributor pro identitu, nebo je přiřazená jen na RG
-  (sdílené předplatné, viz část C). Nové přiřazení role se projeví do několika minut.
+- **`AuthorizationFailed` při plan nebo apply**: chybí role Contributor pro identitu. Nové přiřazení role se projeví
+  do několika minut.
 - **`RequestDisallowedByPolicy`**: platí na vás iniciativa z Workshopu 1 a pojistka lektora. Zkontrolujte region
   a tagy, firewall nezapínejte.
 - **Workflow se nespustil:** ve forku musíte Actions nejdřív povolit (část D, krok 1); filtr `paths` spouští workflow
@@ -297,11 +294,6 @@ Síť z části A kontroluje vždy. Stav v Azure Storage a pipeline (části C a
 - **`Error acquiring the state lock`**: stav právě zamkl jiný běh (pipeline, nebo váš Cloud Shell). Počkejte, až doběhne.
   Po spadlém běhu ho uvolní `terraform force-unlock <ID z hlášky>`.
 
-## Varianta pro sdílené předplatné
-
-Ve sdíleném předplatném nastavte `single_resource_group` v `s01.tfvars` na svou resource group, vše se nasadí do ní.
-Identitě pro GitHub stačí role na vaši RG (část C).
-
 ## Úklid
 
 ```bash
@@ -312,7 +304,7 @@ gh auth logout                                                             # jen
 
 Skript smaže resource groups `rg-{hub,erp,eshop,data}-{prod,dev}-weu-s01`, skupinu `rg-iac-prod-weu-s01` s identitou
 a stavem a přiřazení role identity. Místní soubory stavu v Cloud Shellu smažte sami:
-`rm -f ~/azure2-kurz/hub-spoke/terraform/{terraform.tfstate*,backend_override.tf,tfplan,plan.json}`. Ve sdíleném předplatném smažte sítě ručně ze své resource group.
+`rm -f ~/azure2-kurz/hub-spoke/terraform/{terraform.tfstate*,backend_override.tf,tfplan,plan.json}`.
 Repo na GitHubu můžete ponechat, bez identity se do Azure nepřihlásí.
 
 ## Řešení

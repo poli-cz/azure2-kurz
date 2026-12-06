@@ -107,9 +107,6 @@ az monitor diagnostic-settings subscription create -n az2-activity-$SUF --locati
 2. Soubor `activity-logs.json` zapíná všech osm kategorií Activity logu (Administrative, Security, Policy …).
 
 Chyba se slovy „Data sink … is already used“ znamená, že Activity log do vašeho workspace už teče a můžete pokračovat.
-Předplatné unese nejvýš pět diagnostic settings, **ve sdíleném předplatném** proto pracujte ve dvojicích. V datech pak
-uvidíte i změny ostatních, svoje poznáte podle sloupce `Caller`.
-
 Hned teď udělejte **první testovací změnu z kroku 6** (NSG a pravidlo 3389). Activity log dorazí do workspace za 3 až 20
 minut a do té doby budete psát pravidlo.
 

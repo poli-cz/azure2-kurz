@@ -6,8 +6,7 @@ kde stejný návrh postavíte v Azure.
 
 ## Výchozí stav
 
-Nepotřebujete portál ani předplatné, stačí papír, tabule nebo textový editor. Ve sdíleném předplatném
-(`AZURE-TRAIN-01` pro více účastníků) cvičení děláte úplně stejně, nic se v Azure nezakládá.
+Nepotřebujete portál ani předplatné, stačí papír, tabule nebo textový editor.
 
 ## Předpoklady
 
@@ -59,7 +58,7 @@ Strom management groups pod Tenant Root Group s předplatnými a jednou větou, 
 
 Na papíře máte strom se třemi patry pod Tenant Root Group (`acmesoft`, čtyři skupiny pod ní a pod platformou a landing
 zones ještě jejich podskupiny; kořen ani předplatná se do hloubky stromu nepočítají), aspoň deset předplatných se zdůvodněním a tři firemní pravidla. Volitelný příkaz z
-kroku 8 vypíše `AZ2-s01` a v poli `obsah` vaše předplatné `AZURE-TRAIN-01`. Ve sdíleném předplatném je hodnota `null`.
+kroku 8 vypíše `AZ2-s01` a v poli `obsah` vaše předplatné `AZURE-TRAIN-01`.
 
 ## Hotovo, když
 

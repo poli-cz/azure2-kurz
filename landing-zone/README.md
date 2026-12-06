@@ -12,12 +12,11 @@ se staví příkazy az v Cloud Shellu; tahle složka drží JSON, ze kterého p�
 | `policies/acme-deny-public-ip.json` | vlastní definice: zákaz `Microsoft.Network/publicIPAddresses` (Deny) |
 | `az/baseline-definitions.json` | seznam pěti definic iniciativy **AcmeSoft baseline** pro `az policy set-definition create --definitions` |
 | `az/baseline-params.json` | parametry iniciativy (`allowedLocations`, `costCenterDefault`, `diagnosticResourceTypes`) pro `--params` |
-| `az/sdilene-definitions.json` | iniciativa pro sdílené předplatné (bez `allowedLocationsRg`, navíc zákaz veřejných IP) |
 | `hierarchie/` | varianta Terraform k části A2: 6 management groups pod `AZ2-sXX` |
 | `pravidla/` | varianta Terraform k části B: definice, iniciativa, přiřazení s managed identity, role, zákaz veřejných IP na Corp |
 
 V `az/*-definitions.json` stojí místo cesty k vlastním definicím zástupné `{DEFS}` a `{SFX}`; zadání je před
-použitím nahradí příkazem `sed` (cesta k `AZ2-sXX`, u sdíleného předplatného k předplatnému a přípona `-sXX`).
+použitím nahradí příkazem `sed` (cesta k `AZ2-sXX` a přípona `-sXX`).
 
 Definice jsou v JSON, aby šly číst, verzovat a kontrolovat v pipeline (Policy as Code). Příkazy az z nich berou
 `policyRule` a `parameters` přes `jq`, Terraform funkcí `file()` a `jsondecode()` (proměnná `policies_dir`), zdroj

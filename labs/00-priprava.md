@@ -101,8 +101,6 @@ Repo na GitHubu nemusí být dostupné. V tom případě vám lektor pošle zip,
 - **Cloud Shell hlásí chybu úložiště:** zavřete ho a znovu zvolte „No storage account required“.
 - **Cloud Shell se nespustí kvůli resource provideru:** předplatné potřebuje registrovaný `Microsoft.CloudShell`,
   o registraci požádejte lektora.
-- **Sdílené předplatné:** pokud lektor oznámí, že pracujete všichni v jednom `AZURE-TRAIN-01`, předplatné
-  neuvidíte pod svou MG, ale přímo pod `AZ2`. Ve cvičeních pak pracujete jen ve svých resource groups s příponou.
 
 ## Úklid
 

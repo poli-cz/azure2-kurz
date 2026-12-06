@@ -47,8 +47,6 @@ V Cloud Shellu jsou az CLI, Bicep, Terraform a git. Podrobně v [labs/00-priprav
 - Region **West Europe**, obnova a DR **North Europe**. Jiné regiony tréninkové prostředí odmítne.
 - Virtuální stroje jen **Standard_B2s_v2** s volbou „No infrastructure redundancy required“.
 - Testy uvnitř VM spouštějte přes **Run command** v portálu. Nové subnety nemají výchozí odchozí přístup do internetu.
-- **Sdílené předplatné:** když pracuje víc účastníků v jednom předplatném, přiřazujete politiky na svou resource
-  group a předplatné nepřesouváte. Každé cvičení tuto variantu zmiňuje.
 - Drahé a celofiremní služby (Azure Firewall, VPN Gateway, ExpressRoute, Front Door s WAF, PIM, Conditional
   Access, placené plány Defender for Cloud) ukazuje lektor, cvičení k nim jsou papírová.
 
