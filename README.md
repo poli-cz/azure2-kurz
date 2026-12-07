@@ -25,6 +25,15 @@ pasti, úklid a na konci oddíl **Řešení**) a kód v tematické složce.
 | – | rezerva | Bonus | [10 Asistent podpory v Microsoft Foundry](labs/10-foundry.md) (volitelný) | [`labs/10-foundry/`](labs/10-foundry/) |
 | – | rezerva | Bonus | [Arc, aplikační platforma, Well-Architected, kvíz](bonus/README.md) | – |
 
+## Prezentace
+
+Celý deck kurzu je v [`prezentace/AZURE2.pdf`](prezentace/AZURE2.pdf) (311 slidů). Text i příkazy `az` z něj jde
+kopírovat. Stažení přímo do Cloud Shellu: je součástí `git clone` výše, nebo jen PDF:
+
+```bash
+curl -LO https://github.com/poli-cz/azure2-kurz/raw/main/prezentace/AZURE2.pdf
+```
+
 ## Jak začít (Cloud Shell)
 
 Nic se neinstaluje. V portálu Azure otevřete **Cloud Shell** (ikona terminálu v horní liště), zvolte **Bash**
