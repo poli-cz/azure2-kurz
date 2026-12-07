@@ -107,7 +107,7 @@ V portálu uvidíte: `vnet-hub-weu-s01` › **Settings** › **Peerings**, oba z
 
 ### 4. Dvě testovací VM
 
-Jen skupiny určené lektorem. VM bez zóny (parametr `--zone` nezadávejte), bez veřejné IP a bez příchozích pravidel.
+VM bez zóny (parametr `--zone` nezadávejte), bez veřejné IP a bez příchozích pravidel.
 `--no-wait` vrátí řízení hned, VM vznikají na pozadí a vy pokračujete krokem 5.
 
 ```bash
